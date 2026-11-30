@@ -204,8 +204,13 @@ Component({
 
   showCachedReading() {
     const cached = wx.getStorageSync(READING_KEY);
-    if (cached && cached.lines && cached.lines.length) {
+    const sameDay = cached && cached.openid === this.openid && cached.date === todayString();
+    if (sameDay && cached.lines && cached.lines.length) {
       this.setData({ aiLines: cached.lines, aiScore: cached.score || 0, reminder: "" });
+      return;
+    }
+    if (this.data.aiLines.length) {
+      this.setData({ aiLines: [], aiScore: 0 });
     }
   },
 
@@ -298,8 +303,16 @@ Component({
       weather: parts.join("，"),
       weatherSource: weather ? weather.source : "",
     });
+    if (reading.skipped) {
+      wx.removeStorageSync(READING_KEY);
+      if (this.data.aiLines.length) {
+        this.setData({ aiLines: [], aiScore: 0 });
+      }
+      return;
+    }
     if (reading.ok && reading.lines && reading.lines.length) {
-      wx.setStorageSync(READING_KEY, { lines: reading.lines, score: reading.score || 0, at: Date.now() });
+      const date = reading.date || todayString();
+      wx.setStorageSync(READING_KEY, { openid: this.openid, date, lines: reading.lines, score: reading.score || 0, at: Date.now() });
       this.setData({ aiLines: reading.lines, aiScore: reading.score, reminder: "" });
     }
   },

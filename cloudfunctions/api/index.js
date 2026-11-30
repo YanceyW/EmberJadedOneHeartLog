@@ -27,7 +27,7 @@ const COLLECTIONS = [
 const MALE_ROLES = ["男友", "未婚夫", "丈夫"];
 const FEMALE_ROLES = ["女友", "未婚妻", "妻子"];
 const PARTNER_ROLES = MALE_ROLES.concat(FEMALE_ROLES);
-const PROMPT_VERSION = 2;
+const PROMPT_VERSION = 3;
 
 exports.main = async (event) => {
   // 定时触发器没有用户身份，先处理掉。
@@ -151,16 +151,22 @@ exports.main = async (event) => {
   }
 };
 
-async function ensureCollections() {
-  await Promise.all(
-    COLLECTIONS.map(async (name) => {
-      try {
-        await db.createCollection(name);
-      } catch (error) {
-        // 集合已存在时会失败，可以继续。
-      }
-    })
-  );
+let collectionsReady = null;
+
+/** 集合只需要建一次，云函数实例复用时就跳过这 15 次调用。 */
+function ensureCollections() {
+  if (!collectionsReady) {
+    collectionsReady = Promise.all(
+      COLLECTIONS.map(async (name) => {
+        try {
+          await db.createCollection(name);
+        } catch (error) {
+          // 集合已存在时会失败，可以继续。
+        }
+      })
+    );
+  }
+  return collectionsReady;
 }
 
 const USER_FIELDS = [
@@ -325,7 +331,15 @@ async function session(openid) {
   const partner = user.chosenOpenid ? await settleUser(user.chosenOpenid) : null;
   const mutual = isMutual(user, partner);
   const access = periodAccess(user, partner);
-  const periods = access.visible ? await listByOwner("periods", access.ownerOpenid) : [];
+  const [periods, anniversaries, birthdays, schedules, wishes, decisions, capsules] = await Promise.all([
+    access.visible ? listByOwner("periods", access.ownerOpenid) : [],
+    visibleItems("anniversaries", openid, partner, mutual),
+    visibleItems("birthdays", openid, partner, mutual),
+    visibleItems("schedules", openid, partner, mutual),
+    visibleItems("wishes", openid, partner, mutual),
+    visibleItems("decisions", openid, partner, mutual),
+    visibleCapsules(openid, partner, mutual),
+  ]);
   return {
     ok: true,
     user: publicUser(user),
@@ -336,12 +350,12 @@ async function session(openid) {
     canEditPeriod: access.canEdit,
     periodOwnerOpenid: access.ownerOpenid,
     periods,
-    anniversaries: await visibleItems("anniversaries", openid, partner, mutual),
-    birthdays: await visibleItems("birthdays", openid, partner, mutual),
-    schedules: await visibleItems("schedules", openid, partner, mutual),
-    wishes: await visibleItems("wishes", openid, partner, mutual),
-    decisions: await visibleItems("decisions", openid, partner, mutual),
-    capsules: await visibleCapsules(openid, partner, mutual),
+    anniversaries,
+    birthdays,
+    schedules,
+    wishes,
+    decisions,
+    capsules,
   };
 }
 
@@ -651,10 +665,6 @@ async function deletePeriod(openid, id) {
   return session(openid);
 }
 
-function readVisibility(value) {
-  return value === "self" ? "self" : "both";
-}
-
 async function saveAnniversary(openid, event) {
   await ensureUser(openid);
   const month = clampNumber(event.month, 1, 12, 0);
@@ -897,6 +907,19 @@ async function saveDecision(openid, event) {
   return session(openid);
 }
 
+/** 创建者本人，或双方互为对象且这条决定对双方可见。 */
+async function assertDecisionViewer(openid, doc) {
+  if (doc.creatorOpenid === openid) {
+    return;
+  }
+  const viewer = await ensureUser(openid);
+  const creator = await findUser(doc.creatorOpenid);
+  const shared = doc.visibility !== "self";
+  if (!creator || !shared || !isMutual(viewer, creator)) {
+    throw new Error("这个决定现在不开放");
+  }
+}
+
 async function voteDecision(openid, event) {
   const id = String(event.id || "");
   const optionId = String(event.optionId || "");
@@ -908,6 +931,7 @@ async function voteDecision(openid, event) {
   if (!doc) {
     throw new Error("找不到这个决定");
   }
+  await assertDecisionViewer(openid, doc);
   if (doc.state === "done") {
     throw new Error("已经定下来了");
   }
@@ -928,6 +952,7 @@ async function finishDecision(openid, event) {
   if (!doc) {
     throw new Error("找不到这个决定");
   }
+  await assertDecisionViewer(openid, doc);
   if (doc.state === "done") {
     throw new Error("已经定下来了");
   }
@@ -2991,8 +3016,7 @@ function parseAiJson(text) {
   if (!lines.length) {
     throw new Error("AI 没有给出可用的话");
   }
-  const brief = String(parsed.brief || "").trim().slice(0, 80);
-  return { score, lines, brief };
+  return { score, lines };
 }
 
 function deepSeekKey() {
@@ -3046,6 +3070,32 @@ async function readingContext(openid) {
   return { user, partner, mutual, periods, owner };
 }
 
+const READING_FRESH_MS = 60 * 60 * 1000;
+
+async function findLatestReading(openid) {
+  const found = await db.collection("readings")
+    .where({ openid })
+    .orderBy("createdAt", "desc")
+    .limit(1)
+    .get();
+  return found.data[0] || null;
+}
+
+/** 旧版本按天累积的记录，生成新建议时顺手收掉。 */
+async function dropOldReadings(openid, keepId) {
+  for (let round = 0; round < 3; round += 1) {
+    const found = await db.collection("readings").where({ openid }).limit(100).get();
+    const extras = found.data.filter((item) => item._id !== keepId);
+    if (!extras.length) {
+      return;
+    }
+    await Promise.all(extras.map((item) => db.collection("readings").doc(item._id).remove().catch(() => {})));
+    if (found.data.length < 100) {
+      return;
+    }
+  }
+}
+
 async function dailyReading(openid, event) {
   const context = await readingContext(openid);
   if (!context) {
@@ -3054,18 +3104,16 @@ async function dailyReading(openid, event) {
   const date = todayShanghai();
   const weatherSource = String((event && event.weatherSource) || "").trim().slice(0, 40);
   const weatherLine = String((event && event.weather) || "").trim().slice(0, 80);
-  const found = await db.collection("readings").where({
-    openid,
-    date,
-    promptVersion: PROMPT_VERSION,
-  }).limit(100).get();
-  const latest = found.data.slice().sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0))[0];
-  if (latest && Date.now() - (latest.createdAt || 0) < 60 * 60 * 1000) {
+  const latest = await findLatestReading(openid);
+  const fresh = latest
+    && latest.date === date
+    && latest.promptVersion === PROMPT_VERSION
+    && Date.now() - (latest.createdAt || 0) < READING_FRESH_MS;
+  if (fresh) {
     return {
       ok: true,
       score: latest.score,
       lines: latest.lines,
-      brief: latest.brief || "",
       date,
     };
   }
@@ -3078,31 +3126,30 @@ async function dailyReading(openid, event) {
     ? `对象：${describeBirth(partner)}。`
     : "没有对象的生日资料。";
   const parsed = await callDeepSeek(
-    `请为今天（${date}）写一段综合建议。综合五行、星座、八字和紫微斗数，再参考天气和经期。请用昵称「${user.nickName || "你"}」称呼对方。不要在正文写出出生年月日、时辰或出生地。本人：${describeBirth(user)}，性别${user.gender === "female" ? "女" : user.gender === "male" ? "男" : "未填"}。天气：${weatherLine || "未知"}。${partnerText}经期资料：${periodText}。输出 JSON：{"score":0到100的整数,"lines":["问候","今日提示","照顾建议","另一条建议"],"brief":"给日历用的一两句短建议，也用这个昵称"}。lines 一共 3 到 4 句。如果有经期资料，照顾建议要具体一点，但不要写成诊断。`
+    `请为今天（${date}）写一段综合建议。综合五行、星座、八字和紫微斗数，再参考天气和经期。请用昵称「${user.nickName || "你"}」称呼对方。不要在正文写出出生年月日、时辰或出生地。本人：${describeBirth(user)}，性别${user.gender === "female" ? "女" : user.gender === "male" ? "男" : "未填"}。天气：${weatherLine || "未知"}。${partnerText}经期资料：${periodText}。输出 JSON：{"score":0到100的整数,"lines":["问候","今日提示","照顾建议","另一条建议"]}。lines 一共 3 到 4 句。如果有经期资料，照顾建议要具体一点，但不要写成诊断。`
   );
-  await (latest
-    ? db.collection("readings").doc(latest._id).update({
-        data: {
-          weatherSource,
-          score: parsed.score,
-          lines: parsed.lines,
-          brief: parsed.brief,
-          createdAt: Date.now(),
-        },
-      })
-    : db.collection("readings").add({
-        data: {
-          openid,
-          date,
-          promptVersion: PROMPT_VERSION,
-          weatherSource,
-          score: parsed.score,
-          lines: parsed.lines,
-          brief: parsed.brief,
-          createdAt: Date.now(),
-        },
-      }));
-  return { ok: true, score: parsed.score, lines: parsed.lines, brief: parsed.brief, date };
+  const data = {
+    date,
+    promptVersion: PROMPT_VERSION,
+    weatherSource,
+    score: parsed.score,
+    lines: parsed.lines,
+    createdAt: Date.now(),
+  };
+  let keepId = latest && latest._id;
+  if (latest) {
+    // 旧记录里可能还留着 brief 字段，一并删掉。
+    await db.collection("readings").doc(latest._id).update({ data: { ...data, brief: db.command.remove() } });
+  } else {
+    const added = await db.collection("readings").add({ data: { openid, ...data } });
+    keepId = added._id;
+  }
+  try {
+    await dropOldReadings(openid, keepId);
+  } catch (error) {
+    console.warn("清理旧建议失败", error);
+  }
+  return { ok: true, score: parsed.score, lines: parsed.lines, date };
 }
 
 async function listAsks(openid, event) {
@@ -3344,12 +3391,8 @@ async function ask(openid, question) {
     }
   }
   const memory = await readMemory(openid);
-  const reading = await db.collection("readings")
-    .where({ openid, date, promptVersion: PROMPT_VERSION })
-    .orderBy("createdAt", "desc")
-    .limit(1)
-    .get();
-  const lines = reading.data[0] ? reading.data[0].lines.join("\n") : "";
+  const latestReading = await findLatestReading(openid);
+  const lines = latestReading && latestReading.date === date ? (latestReading.lines || []).join("\n") : "";
   const earlier = await db.collection("asks").where({ openid, date }).limit(20).get();
   const history = earlier.data
     .slice()
