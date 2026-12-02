@@ -1,11 +1,11 @@
 <view class="stage">
 <swiper class="deck" current="{{current}}" duration="280" bindchange="onChange">
-  <swiper-item class="slide"><view class="fill"><home-panel active="{{current === 0}}" bind:jumpto="onTab" bind:ask="openAsk" /></view></swiper-item>
-  <swiper-item class="slide"><view class="fill"><calendar-panel active="{{current === 1}}" bind:jumpto="onTab" /></view></swiper-item>
-  <swiper-item class="slide"><view class="fill"><ask-panel active="{{current === 2}}" /></view></swiper-item>
-  <swiper-item class="slide"><view class="fill"><records-panel active="{{current === 3}}" bind:jumpto="onTab" /></view></swiper-item>
-  <swiper-item class="slide"><view class="fill"><mine-panel active="{{current === 4}}" /></view></swiper-item>
+  <swiper-item class="slide"><view class="fill"><home-panel id="home" active="{{current === 0}}" bind:jumpto="onTab" bind:ask="openAsk" /></view></swiper-item>
+  <swiper-item class="slide"><view class="fill"><calendar-panel id="calendar" active="{{current === 1}}" bind:jumpto="onTab" /></view></swiper-item>
+  <swiper-item class="slide"><view class="fill"><ask-panel id="ask" active="{{current === 2}}" /></view></swiper-item>
+  <swiper-item class="slide"><view class="fill"><records-panel id="records" active="{{current === 3}}" focus="{{recordsFocus}}" bind:jumpto="onTab" /></view></swiper-item>
+  <swiper-item class="slide"><view class="fill"><mine-panel id="mine" active="{{current === 4}}" /></view></swiper-item>
 </swiper>
 
-<tab-bar current="{{current}}" bind:change="onTab" bind:ask="openAsk" />
+<tab-bar id="tabbar" current="{{current}}" bind:change="onTab" bind:ask="openAsk" />
 </view>

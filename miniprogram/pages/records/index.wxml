@@ -15,6 +15,10 @@
     <view class="chip {{sortMode === 'type' ? 'on' : ''}}" data-mode="type" bindtap="setSort">按类型</view>
   </view>
   </view>
+  <view class="focus-bar" wx:if="{{focusText}}">
+    <text>{{focusText}}</text>
+    <text class="focus-clear" bindtap="clearFocus">清除</text>
+  </view>
   <view class="decision-block" wx:if="{{decisions.length}}">
     <view class="section-cap">一起决定</view>
     <view class="card decision" wx:for="{{decisions}}" wx:for-item="dec" wx:key="id">
@@ -50,7 +54,7 @@
   <view style="height: {{tabClearance}}px;"></view>
 
   <view class="add-mask" wx:if="{{addOpen}}" bindtap="closeAdd"></view>
-  <view class="add-pop" wx:if="{{addOpen}}" style="padding-bottom: {{tabClearance}}px;" catchtap="noop">
+  <view class="add-pop" wx:if="{{addOpen}}" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
     <view class="add-title">添加到记录</view>
     <scroll-view class="add-scroll" scroll-y enhanced show-scrollbar="{{false}}">
       <view class="add-item" wx:for="{{addTypes}}" wx:key="key" data-kind="{{item.key}}" bindtap="pickAdd">{{item.name}}</view>
@@ -63,11 +67,12 @@
   </view>
 
   <view class="mask" wx:if="{{sheet}}" bindtap="closeSheet">
-    <view class="sheet" style="padding-bottom: {{tabClearance}}px;" catchtap="noop">
+    <view class="sheet" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
       <view class="detail-head">
         <view class="section-title">{{sheet === 'birthday' ? '生日' : sheet === 'anniversary' ? '纪念日' : sheet === 'period' ? '经期' : sheet === 'wish' ? '心愿' : sheet === 'decision' ? '一起决定' : '日程'}}</view>
         <view class="tool danger" wx:if="{{form.id && sheet !== 'decision'}}" bindtap="askDelete">删</view>
       </view>
+      <view class="day-photos" wx:if="{{sheetDate}}" bindtap="openDayPhotos">看 {{sheetDate}} 那天的照片 ›</view>
       <block wx:if="{{sheet === 'period'}}">
         <view class="label">开始日</view>
         <view class="date-line">
@@ -127,11 +132,28 @@
       </block>
       <block wx:if="{{sheet === 'wish'}}">
         <input class="field" data-key="title" value="{{form.title}}" placeholder="想要什么" bindinput="onForm" />
+        <view class="label">状态</view>
+        <view class="row">
+          <view class="chip {{form.status === 'idea' || !form.status ? 'on' : ''}}" data-status="idea" bindtap="setWishStatus">想做</view>
+          <view class="chip {{form.status === 'doing' ? 'on' : ''}}" data-status="doing" bindtap="setWishStatus">在做</view>
+          <view class="chip {{form.status === 'done' ? 'on' : ''}}" data-status="done" bindtap="setWishStatus">完成</view>
+        </view>
         <view class="label">想在哪天实现（可不填）</view>
         <view class="date-line">
           <input class="field" data-key="targetDate" value="{{form.targetDate}}" placeholder="2026-12-31" bindblur="onForm" />
           <picker mode="date" value="{{form.targetDate || defaultDate}}" data-key="targetDate" bindchange="onForm"><view class="cal"></view></picker>
         </view>
+        <block wx:if="{{form.status === 'done'}}">
+          <view class="label">实现的日子</view>
+          <picker mode="date" value="{{form.completedAt || defaultDate}}" bindchange="onWishDoneDate">
+            <view class="picker">{{form.completedAt || "选一天"}}</view>
+          </picker>
+          <view class="label">在哪实现的（可不填）</view>
+          <input class="field" value="{{form.place}}" placeholder="比如 洱海" bindinput="onWishPlace" />
+          <view class="row">
+            <view class="chip {{form.completionPhotoId ? 'on' : ''}}" bindtap="pickWishPhoto">{{form.completionPhotoId ? "照片已加进相册" : "加一张完成照片"}}</view>
+          </view>
+        </block>
         <view class="btn" bindtap="saveWish">保存心愿</view>
       </block>
       <block wx:if="{{sheet === 'decision'}}">

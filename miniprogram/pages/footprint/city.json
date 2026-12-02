@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "这座城市",
+  "usingComponents": {
+    "photo-viewer": "/components/photo-viewer/index"
+  }
+}

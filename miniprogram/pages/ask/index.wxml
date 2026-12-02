@@ -62,7 +62,7 @@
   </view>
 
   <view class="mask" wx:if="{{settingsOpen}}" bindtap="closeSettings">
-    <view class="sheet" style="padding-bottom: {{tabClearance}}px;" catchtap="noop">
+    <view class="sheet" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
       <view class="detail-head">
         <view class="section-title">记忆</view>
         <view class="tool danger" wx:if="{{memoryText}}" bindtap="clearMemory">清空</view>

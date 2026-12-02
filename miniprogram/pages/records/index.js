@@ -1,10 +1,13 @@
 const app = getApp();
-const { addDays, anniversaryIndex, anniversaryOn, chineseDate, diffDays, displayDate, nextOccurrence, pad, todayString } = require("../../utils/date");
+const { addDays, anniversaryIndex, anniversaryOn, chineseDate, diffDays, displayDate, displayFullDate, nextOccurrence, pad, todayString } = require("../../utils/date");
 const { birthdayPhrase } = require("../../utils/birthday");
 const { birthFrom, birthText, buildBirth, indexFromBirth } = require("../../utils/lunar");
-const { getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { getSheetInset, getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { setOverlay } = require("../../utils/overlay");
 const { defaultRemind, normalizeRemind } = require("../../utils/remind");
 const subscribe = require("../../utils/subscribe");
+const uploader = require("../../utils/upload");
+const privacy = require("../../utils/privacy");
 
 const TYPES = [
   { key: "anniversary", name: "纪念日" },
@@ -12,9 +15,10 @@ const TYPES = [
   { key: "period", name: "经期" },
   { key: "schedule", name: "日程" },
   { key: "wish", name: "心愿" },
+  { key: "capsule", name: "胶囊" },
 ];
 
-const ADD_TYPES = TYPES.concat([{ key: "decision", name: "一起决定" }]);
+const ADD_TYPES = TYPES.filter((item) => item.key !== "capsule").concat([{ key: "decision", name: "一起决定" }]);
 const DECISION_NAMES = { eat: "吃什么", go: "去哪", do: "做什么", other: "一起决定" };
 
 function readChineseDate(text) {
@@ -50,7 +54,7 @@ function rank(today, date) {
 Component({
   data: {
     types: TYPES,
-    shown: { anniversary: true, birthday: true, period: true, schedule: true, wish: true },
+    shown: { anniversary: true, birthday: true, period: true, schedule: true, wish: true, capsule: true },
     sortMode: "date",
     rows: [],
     sheet: "",
@@ -62,21 +66,49 @@ Component({
     picked: {},
     pickedCount: 0,
     defaultDate: "",
+    focusDate: "",
+    focusText: "",
+    sheetDate: "",
     decisions: [],
     df: { id: "", title: "", options: ["", ""] },
     tabClearance: 120,
+    sheetInset: getSheetInset(),
   },
   properties: {
     active: {
       type: Boolean,
       value: false,
     },
+    focus: {
+      type: Object,
+      value: null,
+    },
   },
   observers: {
     active(value) {
       if (value) {
         this.load();
+        if (this.pendingFocus) {
+          const focus = this.pendingFocus;
+          this.pendingFocus = null;
+          this.applyFocus(focus);
+        }
       }
+    },
+    focus(value) {
+      if (value && value.at) {
+        if (this.data.active) {
+          this.applyFocus(value);
+        } else {
+          this.pendingFocus = value;
+        }
+      }
+    },
+    sheet(value) {
+      setOverlay("records.sheet", !!value);
+    },
+    addOpen(value) {
+      setOverlay("records.add", !!value);
     },
   },
   lifetimes: {
@@ -91,6 +123,8 @@ Component({
         this.unwatchClearance();
         this.unwatchClearance = null;
       }
+      setOverlay("records.sheet", false);
+      setOverlay("records.add", false);
     },
   },
   pageLifetimes: {
@@ -174,19 +208,43 @@ Component({
         });
       });
       (this.session.wishes || []).forEach((item) => {
+        const statusText =
+          item.status === "done"
+            ? `已实现${item.completedAt ? " · " + displayDate(item.completedAt) : ""}`
+            : item.status === "doing"
+              ? "在做"
+              : item.targetDate
+                ? `想在 ${displayDate(item.targetDate)}`
+                : "还没定日子";
         rows.push({
           id: item._id,
           kind: "wish",
           kindName: "心愿",
-          date: item.targetDate || "",
+          date: item.completedAt || item.targetDate || "",
           title: item.title,
-          label: item.targetDate ? `想在 ${displayDate(item.targetDate)}` : "还没定日子",
+          label: statusText,
         });
       });
-      const order = { anniversary: 0, birthday: 1, period: 2, schedule: 3, wish: 4 };
+      (this.session.capsules || []).forEach((item) => {
+        // 胶囊可能隔好几年，日期必须带年份，只写月日会看不清是哪一年。
+        const openText = displayFullDate(item.openAt);
+        rows.push({
+          id: item.id,
+          kind: "capsule",
+          kindName: "胶囊",
+          date: item.openAt,
+          title: item.title,
+          label: item.due ? `${openText} · 已可以开启` : `${openText} · 还有 ${item.daysLeft} 天`,
+        });
+      });
+      const order = { anniversary: 0, birthday: 1, period: 2, schedule: 3, wish: 4, capsule: 5 };
       const shown = this.shown || this.data.shown;
       const sortMode = this.sortMode || this.data.sortMode;
-      const visible = rows.filter((item) => shown[item.kind] !== false);
+      let visible = rows.filter((item) => shown[item.kind] !== false);
+      const focusDate = this.data.focusDate;
+      if (focusDate) {
+        visible = visible.filter((item) => item.date === focusDate);
+      }
       visible.sort((left, right) => {
         if (sortMode === "type" && left.kind !== right.kind) {
           return order[left.kind] - order[right.kind];
@@ -271,15 +329,56 @@ Component({
     openRow(event) {
       const kind = event.currentTarget.dataset.kind;
       const id = event.currentTarget.dataset.id;
+      const row = (this.data.rows || []).find((item) => item.kind === kind && item.id === id);
+      // 胶囊在记录里只展示什么时候能开启；打开和销毁都在「我」里。
+      if (kind === "capsule") {
+        return;
+      }
       if (this.data.managing) {
         this.togglePick(kind, id);
         return;
       }
+      this.setData({ sheetDate: row ? row.date : "" });
       if (kind === "period") this.openPeriod(id);
       if (kind === "birthday") this.openBirthday(id);
       if (kind === "anniversary") this.openAnniversary(id);
       if (kind === "schedule") this.openSchedule(id);
       if (kind === "wish") this.openWish(id);
+    },
+
+    async applyFocus(focus) {
+      const next = focus || {};
+      this.setData({
+        focusDate: next.date || "",
+        focusText: next.date ? `只看 ${next.date}` : "",
+        shown: { anniversary: true, birthday: true, period: true, schedule: true, wish: true, capsule: true },
+      });
+      await this.load();
+      if (next.id) {
+        const row = (this.data.rows || []).find((item) => item.id === next.id);
+        if (row) {
+          this.setData({ sheetDate: row.date });
+          if (row.kind === "period") this.openPeriod(row.id);
+          if (row.kind === "birthday") this.openBirthday(row.id);
+          if (row.kind === "anniversary") this.openAnniversary(row.id);
+          if (row.kind === "schedule") this.openSchedule(row.id);
+          if (row.kind === "wish") this.openWish(row.id);
+        }
+      }
+    },
+
+    clearFocus() {
+      this.setData({ focusDate: "", focusText: "" });
+      this.load();
+    },
+
+    openDayPhotos() {
+      const date = this.data.sheetDate || this.data.focusDate;
+      if (!date) {
+        wx.showToast({ title: "这条还没有日期", icon: "none" });
+        return;
+      }
+      wx.navigateTo({ url: `/pages/album/index?date=${date}` });
     },
 
     openAdd() {
@@ -568,8 +667,87 @@ Component({
       this.setData({
         sheet: "wish",
         form: found
-          ? { ...found, id: found._id }
-          : { title: "", targetDate: "", visibility: "both" },
+          ? {
+              ...found,
+              id: found._id,
+              status: found.status || "idea",
+              completedAt: found.completedAt || "",
+              completionPhotoId: found.completionPhotoId || "",
+              place: found.place || "",
+            }
+          : {
+              title: "",
+              targetDate: "",
+              visibility: "both",
+              status: "idea",
+              completedAt: "",
+              completionPhotoId: "",
+              place: "",
+            },
+      });
+    },
+
+    setWishStatus(event) {
+      const status = event.currentTarget.dataset.status;
+      this.setData({
+        "form.status": status,
+        "form.completedAt": status === "done" ? this.data.form.completedAt || todayString() : "",
+      });
+    },
+
+    onWishDoneDate(event) {
+      this.setData({ "form.completedAt": event.detail.value });
+    },
+
+    onWishPlace(event) {
+      this.setData({ "form.place": event.detail.value });
+    },
+
+    async pickWishPhoto() {
+      const allowed = await privacy.ensurePrivacy();
+      if (!allowed) {
+        wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+        return;
+      }
+      wx.chooseMedia({
+        count: 1,
+        mediaType: ["image"],
+        sourceType: ["album", "camera"],
+        sizeType: ["compressed"],
+        success: async (res) => {
+          const file = (res.tempFiles || [])[0];
+          if (!file) return;
+          wx.showLoading({ title: "上传中" });
+          try {
+            const session = await app.loadSession();
+            if (!session.ok) {
+              wx.showToast({ title: session.message, icon: "none" });
+              return;
+            }
+            const meta = await uploader.uploadImage(file, session.user.openid, { original: false, date: this.data.form.completedAt || todayString() });
+            const saved = await app.call("savePhoto", {
+              kind: "image",
+              digest: meta.digest,
+              isOriginal: meta.isOriginal,
+              versions: meta.versions,
+              width: meta.width,
+              height: meta.height,
+              size: meta.size,
+              takenAt: this.data.form.completedAt || todayString(),
+              visibility: this.data.form.visibility || "both",
+              caption: `愿望完成：${this.data.form.title || ""}`,
+              place: this.data.form.place ? { name: this.data.form.place, city: this.data.form.place } : null,
+            });
+            if (!saved.ok) {
+              wx.showToast({ title: saved.message || "没存上", icon: "none" });
+              return;
+            }
+            this.setData({ "form.completionPhotoId": saved.item.id });
+            wx.showToast({ title: "照片已加进相册", icon: "none" });
+          } finally {
+            wx.hideLoading();
+          }
+        },
       });
     },
 

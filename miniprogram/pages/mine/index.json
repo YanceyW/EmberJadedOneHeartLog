@@ -1,6 +1,7 @@
 {
   "component": true,
   "usingComponents": {
-    "remind-picker": "/components/remind-picker/index"
+    "memory-card": "/components/memory-card/index",
+    "photo-viewer": "/components/photo-viewer/index"
   }
 }

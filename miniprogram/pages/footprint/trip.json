@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "旅程",
+  "usingComponents": {
+    "photo-viewer": "/components/photo-viewer/index"
+  }
+}

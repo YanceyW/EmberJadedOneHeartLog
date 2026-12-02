@@ -1,0 +1,34 @@
+<view class="page">
+  <scroll-view class="filters" scroll-x enhanced show-scrollbar="{{false}}">
+    <view
+      class="chip {{type === item.key ? 'on' : ''}}"
+      wx:for="{{filters}}"
+      wx:key="key"
+      data-key="{{item.key}}"
+      bindtap="setFilter"
+    >{{item.name}}</view>
+  </scroll-view>
+
+  <view class="line" wx:for="{{items}}" wx:key="key" data-index="{{index}}" bindtap="onItem">
+    <view class="dot"></view>
+    <view class="body">
+      <view class="meta">
+        <text class="type">{{item.typeName}}</text>
+        <text class="date">{{item.date}}</text>
+      </view>
+      <view class="title">{{item.title}}</view>
+      <view class="sub" wx:if="{{item.subtitle}}">{{item.subtitle}}</view>
+    </view>
+    <image wx:if="{{item.src}}" class="thumb" src="{{item.src}}" mode="aspectFill" lazy-load />
+  </view>
+
+  <view class="muted empty" wx:if="{{!items.length && !loading}}">这里还没有记忆</view>
+  <view class="muted more" wx:if="{{hasMore}}">上滑加载更多</view>
+
+  <photo-viewer
+    items="{{viewerItems}}"
+    index="{{viewerIndex}}"
+    show="{{viewerOpen}}"
+    bind:close="closeViewer"
+  />
+</view>

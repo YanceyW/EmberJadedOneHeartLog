@@ -6,6 +6,7 @@ const {
   setTabClearance,
   tabEdgeGap,
 } = require("../../utils/layout");
+const { watchOverlay } = require("../../utils/overlay");
 
 Component({
   properties: {
@@ -19,6 +20,7 @@ Component({
     slot: 0,
     showSlider: true,
     edgeGap: 16,
+    hidden: false,
   },
   observers: {
     current(value) {
@@ -33,6 +35,15 @@ Component({
   lifetimes: {
     attached() {
       this.setData({ edgeGap: tabEdgeGap() });
+      this.unwatchOverlay = watchOverlay((open) => {
+        this.setData({ hidden: open });
+      });
+    },
+    detached() {
+      if (this.unwatchOverlay) {
+        this.unwatchOverlay();
+        this.unwatchOverlay = null;
+      }
     },
     ready() {
       this.setData({ edgeGap: tabEdgeGap() });

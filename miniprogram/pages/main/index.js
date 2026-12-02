@@ -1,6 +1,17 @@
+const app = getApp();
+
 Page({
   data: {
     current: 0,
+    recordsFocus: null,
+  },
+
+  onShow() {
+    const focus = app.globalData && app.globalData.recordsFocus;
+    if (focus && focus.at) {
+      app.globalData.recordsFocus = null;
+      this.setData({ current: 3, recordsFocus: focus });
+    }
   },
 
   onChange(event) {

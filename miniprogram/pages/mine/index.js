@@ -1,30 +1,54 @@
 const app = getApp();
 const { getTabClearance, watchTabClearance } = require("../../utils/layout");
-const { addDays, todayString } = require("../../utils/date");
-const { defaultRemind } = require("../../utils/remind");
-const subscribe = require("../../utils/subscribe");
+const { diffDays, todayString } = require("../../utils/date");
+const loader = require("../../utils/media-loader");
 
-const SEGS = [
-  { key: "album", name: "相册", hint: "相册还没开始做，等这一版骨架定了再填" },
-  { key: "capsule", name: "时光胶囊", hint: "把一段话封存给以后的你们" },
-  { key: "footprint", name: "足迹", hint: "一起去过的地方会记在这里，还没做" },
-  { key: "review", name: "年度回顾", hint: "一年结束时生成一张总结卡，还没做" },
-];
+function daysSince(text) {
+  if (!text) return 0;
+  const days = diffDays(text, todayString());
+  return days >= 0 ? days + 1 : 0;
+}
 
 Component({
   data: {
     nickName: "未命名",
     initial: "我",
+    avatarFileID: "",
     partnerText: "还没有对象",
-    segs: SEGS,
-    seg: "album",
-    segHint: SEGS[0].hint,
-    capsules: [],
-    capOpen: false,
-    cf: null,
-    capView: null,
-    capRemindDate: "",
+    mutual: false,
+    togetherSince: "",
+    togetherDays: 0,
+    summary: { photoCount: 0, albumCount: 0, cityCount: 0, tripCount: 0, capsuleCount: 0 },
+    albumCover: "",
+    albumMeta: "还没有照片",
+    albumSub: "点这里上传第一张",
+    albumBadge: "",
+    footMeta: "还没有足迹",
+    footSub: "把一起去过的地方记下来",
+    footBadge: "",
+    reviewYear: "",
+    reviewMeta: "还没有照片和足迹",
+    capsuleMeta: "还没有胶囊",
+    capsuleSub: "把一段话封给以后的你们",
+    capsuleBadge: "",
+    memories: [],
+    memoriesTitle: "一年前的今天",
+    recent: [],
+    viewerItems: [],
+    viewerIndex: 0,
+    viewerOpen: false,
     tabClearance: 120,
+    loading: false,
+  },
+  properties: {
+    active: { type: Boolean, value: false },
+  },
+  observers: {
+    active(value) {
+      if (value) {
+        this.load();
+      }
+    },
   },
   lifetimes: {
     attached() {
@@ -47,143 +71,129 @@ Component({
     },
   },
   methods: {
-    async load() {
-      const result = await app.loadSession(true);
-      if (!result.ok) {
-        wx.showToast({ title: result.message, icon: "none" });
-        return;
-      }
-      const partner = result.partner;
-      let partnerText = "还没有对象";
-      if (partner && result.mutual) {
-        partnerText = `已和 ${partner.nickName || "未命名"} 互为对象`;
-      } else if (partner) {
-        partnerText = `已选 ${partner.nickName || "未命名"}，等对方确认`;
-      }
-      const nickName = result.user.nickName || "未命名";
-      this.setData({
-        nickName,
-        initial: nickName.slice(0, 1),
-        partnerText,
-        capsules: result.capsules || [],
-      });
+    async hydrate(items) {
+      const list = items || [];
+      return Promise.all(
+        list.map(async (item) => {
+          if (item.src || !item.thumbUrl) {
+            return item;
+          }
+          const src = await loader.resolve(item.digest, "thumb", item.thumbUrl);
+          return Object.assign({}, item, { src: src || item.thumbUrl });
+        })
+      );
     },
 
-    pickSeg(event) {
-      const key = event.currentTarget.dataset.key;
-      const found = SEGS.find((item) => item.key === key);
-      if (!found) {
-        return;
+    async load() {
+      if (this.data.loading) return;
+      this.setData({ loading: true });
+      try {
+        const result = await app.loadSession(true);
+        if (!result.ok) {
+          wx.showToast({ title: result.message, icon: "none" });
+          return;
+        }
+        const partner = result.partner;
+        let partnerText = "还没有对象";
+        if (partner && result.mutual) {
+          partnerText = `已和 ${partner.nickName || "未命名"} 互为对象`;
+        } else if (partner) {
+          partnerText = `已选 ${partner.nickName || "未命名"}，等对方确认`;
+        }
+        const nickName = result.user.nickName || "未命名";
+        const capsules = result.capsules || [];
+        const due = capsules.filter((item) => item.due).length;
+        const next = capsules.slice().sort((left, right) => (left.openAt < right.openAt ? -1 : 1))[0];
+        const [summary, memories, recent] = await Promise.all([
+          app.call("memorySummary"),
+          app.call("memoriesToday"),
+          app.call("listPhotos", { limit: 6 }),
+        ]);
+        const stats = summary.ok
+          ? summary
+          : { photoCount: 0, albumCount: 0, cityCount: 0, tripCount: 0, capsuleCount: capsules.length };
+        const albumCover = stats.latestPhoto
+          ? await loader.resolve(stats.latestPhoto.digest, "thumb", stats.latestPhoto.thumbUrl)
+          : "";
+        const memoryItems = await this.hydrate(
+          (memories.ok ? memories.items : []).map((item) => Object.assign({}, item, { src: "" }))
+        );
+        const recentItems = await this.hydrate(
+          (recent.ok ? recent.items : []).map((item) => Object.assign({}, item, { src: "" }))
+        );
+        this.setData({
+          nickName,
+          initial: nickName.slice(0, 1),
+          avatarFileID: result.user.avatarFileID || "",
+          partnerText,
+          mutual: !!result.mutual,
+          togetherSince: result.user.togetherSince || "",
+          togetherDays: daysSince(result.user.togetherSince),
+          summary: stats,
+          albumCover: albumCover || "",
+          albumMeta: stats.photoCount ? `${stats.photoCount} 张 · ${stats.cityCount} 个地方` : "还没有照片",
+          albumSub: stats.firstDate ? `从 ${stats.firstDate} 开始` : "点这里上传第一张",
+          albumBadge: stats.photoCount ? `${stats.photoCount}` : "",
+          footMeta: stats.cityCount ? `${stats.cityCount} 个城市 · ${stats.tripCount} 次旅行` : "还没有足迹",
+          footSub: stats.cityCount ? "看看一起去过的地方" : "把一起去过的地方记下来",
+          footBadge: stats.cityCount ? `${stats.cityCount} 城` : "",
+          reviewYear: String(stats.reviewYear || ""),
+          reviewMeta: stats.photoCount ? `${stats.photoCount} 张照片 · ${stats.cityCount} 个城市` : "还没有照片和足迹",
+          capsuleMeta: capsules.length ? `${capsules.length} 个 · ${due} 个可以打开` : "还没有胶囊",
+          capsuleSub: next ? `最近 ${next.openAt}` : "把一段话封给以后的你们",
+          capsuleBadge: capsules.length ? `${capsules.length} 个` : "",
+          memories: memoryItems,
+          memoriesTitle: memories.ok && memories.monthDay ? `${memories.monthDay.replace("-", " 月 ")} 日` : "一年前的今天",
+          recent: recentItems,
+        });
+      } finally {
+        this.setData({ loading: false });
       }
-      this.setData({ seg: key, segHint: found.hint });
     },
 
     openProfile() {
       wx.navigateTo({ url: "/pages/profile/index" });
     },
-
     openSettings() {
       wx.navigateTo({ url: "/pages/settings/index" });
     },
-
-    noop() {},
-    openCapsuleNew() {
-      const openAt = addDays(todayString(), 365);
-      this.setData({
-        capOpen: true,
-        capView: null,
-        capRemindDate: openAt,
-        cf: { title: "", content: "", openAt, visibility: "both", remind: defaultRemind(0) },
-      });
+    openAlbum() {
+      wx.navigateTo({ url: "/pages/album/index" });
+    },
+    openFootprint() {
+      wx.navigateTo({ url: "/pages/footprint/index" });
+    },
+    openReview() {
+      const year = this.data.reviewYear || new Date().getFullYear();
+      wx.navigateTo({ url: `/pages/review/index?year=${year}` });
+    },
+    openCapsule() {
+      wx.navigateTo({ url: "/pages/capsule/index" });
+    },
+    openTimeline() {
+      wx.navigateTo({ url: "/pages/timeline/index" });
     },
 
-    closeCap() {
-      this.setData({ capOpen: false, cf: null, capView: null });
-    },
-
-    openCapsuleItem(event) {
+    openViewer(event) {
       const id = event.currentTarget.dataset.id;
-      const found = (this.data.capsules || []).find((item) => item.id === id);
-      if (!found) {
-        return;
-      }
-      if (!found.due) {
-        wx.showToast({ title: `还有 ${found.daysLeft} 天才能打开`, icon: "none" });
-        return;
-      }
-      app.call("openCapsule", { id }).then((result) => {
-        if (!result.ok) {
-          wx.showToast({ title: result.message, icon: "none" });
-          return;
-        }
-        this.setData({ capOpen: true, cf: null, capView: { title: found.title, content: result.content } });
-      });
+      const source = event.currentTarget.dataset.source;
+      const list = source === "memories" ? this.data.memories : this.data.recent;
+      const index = list.findIndex((item) => item.id === id);
+      if (index < 0) return;
+      this.setData({ viewerItems: list, viewerIndex: index, viewerOpen: true });
     },
-
-    onCapTitle(event) {
-      this.setData({ "cf.title": event.detail.value });
+    closeViewer() {
+      this.setData({ viewerOpen: false });
     },
-
-    onCapContent(event) {
-      this.setData({ "cf.content": event.detail.value });
-    },
-
-    onCapVisibility(event) {
-      this.setData({ "cf.visibility": event.currentTarget.dataset.value });
-    },
-
-    onCapDate(event) {
-      const openAt = event.detail.value;
-      this.setData({ "cf.openAt": openAt, capRemindDate: openAt });
-    },
-
-    onCapRemind(event) {
-      this.setData({ "cf.remind": event.detail });
-    },
-
-    saveCapsule() {
-      const form = this.data.cf;
-      if (!form) {
-        return;
-      }
-      // 订阅要在这个点击回调里同步发起，落库之后再看结果
-      const asked = subscribe.request(["capsule"]);
-      this.writeCapsule(form, asked);
-    },
-
-    async writeCapsule(form, asked) {
-      const result = await app.call("saveCapsule", form);
-      if (asked) {
-        await asked;
-      }
+    async deletePhoto(event) {
+      const id = event.detail.id;
+      const result = await app.call("deletePhotos", { ids: [id] });
       if (!result.ok) {
-        wx.showToast({ title: result.message, icon: "none" });
+        wx.showToast({ title: result.message || "没删掉", icon: "none" });
         return;
       }
-      app.globalData.session = result;
-      this.setData({ capOpen: false, cf: null, capsules: result.capsules || [] });
-      wx.showToast({ title: "已封存", icon: "none" });
-    },
-
-    deleteCapsuleItem(event) {
-      const id = event.currentTarget.dataset.id;
-      wx.showModal({
-        title: "要销毁吗",
-        content: "这个胶囊和里面的内容都会删掉，删了不能恢复",
-        confirmColor: "#c0555f",
-        success: async (res) => {
-          if (!res.confirm) {
-            return;
-          }
-          const result = await app.call("deleteCapsule", { id });
-          if (!result.ok) {
-            wx.showToast({ title: result.message, icon: "none" });
-            return;
-          }
-          app.globalData.session = result;
-          this.setData({ capsules: result.capsules || [] });
-        },
-      });
+      this.setData({ viewerOpen: false });
+      this.load();
     },
   },
 });

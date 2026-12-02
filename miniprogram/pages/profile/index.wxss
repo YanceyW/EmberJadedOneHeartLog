@@ -2,6 +2,58 @@
   margin-top: 20rpx;
 }
 
+.avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  margin-bottom: 12rpx;
+}
+
+.avatar {
+  width: 128rpx;
+  height: 128rpx;
+  border-radius: 50%;
+  background: #f8d5dc;
+  flex-shrink: 0;
+}
+
+.avatar.fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8a3d48;
+  font-size: 46rpx;
+  font-weight: 600;
+}
+
+.avatar-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.avatar-tip {
+  font-size: 22rpx;
+  color: #7f6b64;
+}
+
+.avatar-btn {
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background: #f8d5dc;
+  color: #8a3d48;
+  font-size: 22rpx;
+  align-self: flex-start;
+}
+
+/* input 有默认固定高度，显式给高度和行高，占位符才会在框里居中。 */
+input {
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 20rpx;
+  box-sizing: border-box;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;

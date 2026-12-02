@@ -1,0 +1,102 @@
+@import "../../styles/base.wxss";
+
+page {
+  background: #fff7f4;
+  color: #5c463f;
+}
+
+.filters {
+  white-space: nowrap;
+  padding: 22rpx 32rpx 10rpx;
+  box-sizing: border-box;
+}
+
+.chip {
+  display: inline-block;
+  padding: 10rpx 26rpx;
+  margin-right: 10rpx;
+  border-radius: 999rpx;
+  background: #fffaf8;
+  color: #7f6b64;
+  font-size: 22rpx;
+}
+
+.chip.on {
+  background: #e9899a;
+  color: #fff;
+}
+
+.line {
+  display: flex;
+  gap: 16rpx;
+  margin: 0 32rpx 14rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 22rpx;
+  background: #fffaf8;
+}
+
+.dot {
+  width: 14rpx;
+  height: 14rpx;
+  margin-top: 14rpx;
+  border-radius: 50%;
+  background: #e9899a;
+  flex-shrink: 0;
+}
+
+.body {
+  flex: 1;
+  min-width: 0;
+}
+
+.meta {
+  display: flex;
+  gap: 12rpx;
+  align-items: baseline;
+}
+
+.type {
+  font-size: 19rpx;
+  color: #b8566a;
+}
+
+.date {
+  font-size: 19rpx;
+  color: #a08c85;
+}
+
+.title {
+  margin-top: 4rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #5c463f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.sub {
+  margin-top: 2rpx;
+  font-size: 20rpx;
+  color: #7f6b64;
+}
+
+.thumb {
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 14rpx;
+  flex-shrink: 0;
+  background: #f3e3e0;
+}
+
+.empty {
+  padding: 80rpx 40rpx;
+  text-align: center;
+}
+
+.more {
+  padding: 20rpx 0 50rpx;
+  text-align: center;
+}

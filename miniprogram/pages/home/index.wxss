@@ -1,3 +1,5 @@
+@import "../../styles/base.wxss";
+
 :host {
   display: block;
   width: 100%;
@@ -26,25 +28,6 @@
   padding: 28rpx;
   margin-bottom: 20rpx;
   box-shadow: 0 8rpx 28rpx rgba(227, 154, 168, 0.12);
-}
-
-.title {
-  font-size: 40rpx;
-  font-weight: 600;
-  color: #5c463f;
-}
-
-.muted {
-  color: #a08b84;
-  font-size: 26rpx;
-  line-height: 1.5;
-}
-
-.section-title {
-  font-size: 40rpx;
-  font-weight: 600;
-  color: #5c463f;
-  margin-bottom: 8rpx;
 }
 
 .place {
@@ -259,7 +242,7 @@
   font-size: 24rpx;
 }
 .hour.mark { background: rgba(233, 137, 154, 0.16); }
-.hour-label { color: #a08b84; font-size: 22rpx; }
+.hour-label { color: #7f6b64; font-size: 22rpx; }
 .hour-icon { margin: 8rpx 0; }
 .hint-line {
   margin-top: 16rpx;
@@ -327,6 +310,8 @@
   color: #e9899a;
   font-size: 26rpx;
   flex-shrink: 0;
+  padding: 10rpx 18rpx;
+  border-radius: 999rpx;
 }
 
 .hello {
@@ -460,7 +445,7 @@
 }
 
 .field-placeholder {
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .field {
@@ -476,12 +461,6 @@
 
 .btn {
   margin-top: 20rpx;
-  background: #e9899a;
-  color: #fff;
-  border-radius: 999rpx;
-  font-size: 30rpx;
-  line-height: 80rpx;
-  text-align: center;
 }
 
 /* ---------- 首页卡片管理 ---------- */
@@ -490,7 +469,7 @@
 }
 
 .edit-guide {
-  color: #a08b84;
+  color: #7f6b64;
   font-size: 24rpx;
   text-align: center;
   padding: 4rpx 0 16rpx;
@@ -539,7 +518,7 @@
 .slot-name {
   flex: 1;
   font-size: 26rpx;
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .slot-remove {
@@ -617,7 +596,7 @@
 
 .chip-desc {
   font-size: 22rpx;
-  color: #a08b84;
+  color: #7f6b64;
   margin-top: 6rpx;
   line-height: 1.4;
 }
@@ -638,7 +617,7 @@
 
 .lesson-day {
   font-size: 24rpx;
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .lesson-side {
@@ -695,7 +674,7 @@
 .lesson-meta {
   margin-top: 6rpx;
   font-size: 24rpx;
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .lesson-foot {
@@ -712,7 +691,7 @@
 
 .tail-clock {
   margin-right: 6rpx;
-  color: #a08b84;
+  color: #7f6b64;
   font-variant-numeric: tabular-nums;
 }
 
@@ -729,15 +708,15 @@
 .lesson-more {
   margin-left: auto;
   font-size: 24rpx;
-  color: #a08b84;
+  color: #7f6b64;
 }
 .card-manage {
   position: absolute;
   right: 26rpx;
   top: 24rpx;
   font-size: 22rpx;
-  color: #bda7a1;
-  padding: 2rpx 14rpx;
+  color: #8f7972;
+  padding: 8rpx 16rpx;
   border-radius: 999rpx;
   background: #fff7f4;
 }
@@ -753,4 +732,61 @@
 
 .lesson-card.mode-holiday .lesson-headline {
   color: #b8566a;
+}
+
+.memory-row {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-top: 10rpx;
+}
+
+.memory-thumb {
+  width: 118rpx;
+  height: 118rpx;
+  border-radius: 20rpx;
+  flex-shrink: 0;
+  background: #f3e3e0;
+}
+
+.memory-thumb.fallback {
+  background: linear-gradient(160deg, #ffe7ee, #f7c6d2);
+}
+
+.memory-map {
+  width: 118rpx;
+  height: 118rpx;
+  border-radius: 20rpx;
+  flex-shrink: 0;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.55) 2rpx, transparent 2rpx) 0 0 / 32rpx 32rpx,
+    linear-gradient(180deg, rgba(255, 255, 255, 0.55) 2rpx, transparent 2rpx) 0 0 / 32rpx 32rpx,
+    linear-gradient(160deg, #f1ece2, #ddd2c2);
+}
+
+.memory-year {
+  width: 118rpx;
+  height: 118rpx;
+  border-radius: 20rpx;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, #3a3244, #7a4750);
+  color: #fff4e4;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.memory-copy {
+  flex: 1;
+  min-width: 0;
+  font-size: 25rpx;
+  color: #5c463f;
+}
+
+.memory-go {
+  color: #b6a09a;
+  font-size: 30rpx;
+  flex-shrink: 0;
 }

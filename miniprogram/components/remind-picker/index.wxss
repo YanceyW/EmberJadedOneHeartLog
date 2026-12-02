@@ -14,7 +14,7 @@
 
 .name {
   font-size: 26rpx;
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .toggle {
@@ -42,11 +42,11 @@
 }
 
 .arrow {
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .tip {
-  color: #a08b84;
+  color: #7f6b64;
   font-size: 24rpx;
   margin-top: 8rpx;
 }

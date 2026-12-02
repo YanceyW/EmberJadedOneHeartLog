@@ -6,7 +6,15 @@
     "pages/notify/index",
     "pages/settings/index",
     "pages/timetable/index",
-    "pages/timetable/settings"
+    "pages/timetable/settings",
+    "pages/album/index",
+    "pages/album/detail",
+    "pages/footprint/index",
+    "pages/footprint/trip",
+    "pages/footprint/city",
+    "pages/review/index",
+    "pages/timeline/index",
+    "pages/capsule/index"
   ],
   "window": {
     "navigationBarTitleText": "",
@@ -17,7 +25,7 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于查询当地天气和穿衣建议，位置不会保存，也不会给对方看"
+      "desc": "用于查询天气、记录足迹和照片地点，位置只在你主动操作时读取"
     }
   },
   "requiredPrivateInfos": ["getLocation"],

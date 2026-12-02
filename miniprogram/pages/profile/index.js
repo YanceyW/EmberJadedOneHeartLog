@@ -3,6 +3,8 @@ const lunar = require("../../utils/lunar");
 const { addDays } = require("../../utils/date");
 const { normalizeRemind } = require("../../utils/remind");
 const subscribe = require("../../utils/subscribe");
+const uploader = require("../../utils/upload");
+const privacy = require("../../utils/privacy");
 
 const SHI = [
   { name: "子时", hours: [23, 0] },
@@ -67,6 +69,8 @@ Page({
     periodRemind: normalizeRemind({ enabled: false, leadDays: 2 }),
     periodNext: "",
     mutual: false,
+    togetherSince: "",
+    avatarFileID: "",
   },
 
   onShow() {
@@ -111,6 +115,8 @@ Page({
       periodRemind: normalizeRemind(user.periodRemind),
       periodNext: this.nextPeriodDate(result.periods, user.cycleLength),
       mutual: !!result.mutual,
+      togetherSince: user.togetherSince || "",
+      avatarFileID: user.avatarFileID || "",
       ...this.birthFields(user),
     });
   },
@@ -223,6 +229,57 @@ Page({
     this.setData({ region, birthPlace: region.join(" ") });
   },
 
+  onTogetherSince(event) {
+    this.setData({ togetherSince: event.detail.value });
+  },
+
+  async chooseAvatar() {
+    const allowed = await privacy.ensurePrivacy();
+    if (!allowed) {
+      wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+      return;
+    }
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ["image"],
+      sourceType: ["album", "camera"],
+      sizeType: ["compressed"],
+      success: async (res) => {
+        const file = (res.tempFiles || [])[0];
+        if (!file) return;
+        wx.showLoading({ title: "上传头像" });
+        try {
+          const session = await app.loadSession();
+          if (!session.ok) {
+            wx.showToast({ title: session.message, icon: "none" });
+            return;
+          }
+          let path = file.tempFilePath;
+          if (wx.cropImage) {
+            path = await new Promise((resolve) => {
+              wx.cropImage({
+                src: file.tempFilePath,
+                cropScale: "1:1",
+                success: (result) => resolve(result.tempFilePath || file.tempFilePath),
+                fail: () => resolve(file.tempFilePath),
+              });
+            });
+          }
+          const fileID = await uploader.uploadAvatar(path, session.user.openid);
+          const saved = await app.call("saveAvatar", { fileID });
+          if (!saved.ok) {
+            wx.showToast({ title: saved.message || "没存上", icon: "none" });
+            return;
+          }
+          app.globalData.session = saved;
+          this.setData({ avatarFileID: fileID });
+        } finally {
+          wx.hideLoading();
+        }
+      },
+    });
+  },
+
   async saveProfile() {
     const asked = this.data.showOwnCycle || this.data.showPartnerCycle ? subscribe.request(["period"]) : null;
     const result = await app.call("saveProfile", {
@@ -236,6 +293,8 @@ Page({
       birthPlace: this.data.birthPlace,
       periodRemind: this.data.periodRemind,
       partnerTitle: this.data.partnerTitle,
+      togetherSince: this.data.togetherSince,
+      avatarFileID: this.data.avatarFileID,
     });
     if (!result.ok) {
       wx.showToast({ title: result.message, icon: "none" });

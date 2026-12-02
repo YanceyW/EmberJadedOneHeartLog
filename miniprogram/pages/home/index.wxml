@@ -122,6 +122,42 @@
         <view class="section-title">临近</view>
         <view>{{nextText}}</view>
       </view>
+
+      <view class="card memory-card" wx:elif="{{card.key === 'album'}}" bindtap="openAlbum">
+        <view class="section-title">相册</view>
+        <view class="memory-row">
+          <image wx:if="{{memory.albumCover}}" class="memory-thumb" src="{{memory.albumCover}}" mode="aspectFill" />
+          <view wx:else class="memory-thumb fallback"></view>
+          <view class="memory-copy">
+            <view>{{memory.albumMeta}}</view>
+            <view class="muted">{{memory.albumSub}}</view>
+          </view>
+          <view class="memory-go">›</view>
+        </view>
+      </view>
+
+      <view class="card memory-card" wx:elif="{{card.key === 'footprint'}}" bindtap="openFootprint">
+        <view class="section-title">足迹</view>
+        <view class="memory-row">
+          <view class="memory-map"></view>
+          <view class="memory-copy">
+            <view>{{memory.footMeta}}</view>
+            <view class="muted">看看一起去过的地方</view>
+          </view>
+          <view class="memory-go">›</view>
+        </view>
+      </view>
+
+      <view class="card memory-card" wx:elif="{{card.key === 'review'}}" bindtap="openReview">
+        <view class="section-title">年度回顾</view>
+        <view class="memory-row">
+          <view class="memory-year">{{memory.reviewYear}}</view>
+          <view class="memory-copy">
+            <view>{{memory.reviewMeta}}</view>
+            <view class="muted">看看这一年 ›</view>
+          </view>
+        </view>
+      </view>
     </view>
   </block>
 
@@ -133,7 +169,7 @@
   <view style="height: {{tabClearance}}px;"></view>
 
   <view class="mask" wx:if="{{noteOpen}}" bindtap="closeNote">
-    <view class="sheet" style="padding-bottom: {{tabClearance}}px;" catchtap="noop">
+    <view class="sheet" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
       <view class="section-title">留一句给 TA</view>
       <textarea class="field" placeholder-class="field-placeholder" maxlength="80" placeholder="今天也要好好照顾自己。" value="{{noteDraft}}" bindinput="onNoteDraft" />
       <view class="muted" wx:if="{{subscribeHint}}">这次提醒对方一次，没点允许也能在首页看到</view>
@@ -142,7 +178,7 @@
   </view>
 
   <view class="mask" wx:if="{{addOpen}}" bindtap="closeAdd">
-    <view class="sheet" style="padding-bottom: {{tabClearance}}px;" catchtap="noop">
+    <view class="sheet" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
       <view class="section-title">加一张卡片</view>
       <view class="chip-wrap" wx:if="{{addable.length}}">
         <view class="chip" wx:for="{{addable}}" wx:key="key" data-key="{{item.key}}" bindtap="addCard">

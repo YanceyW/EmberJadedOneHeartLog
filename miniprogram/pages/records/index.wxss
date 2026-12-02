@@ -1,3 +1,5 @@
+@import "../../styles/base.wxss";
+
 :host {
   display: block;
   width: 100%;
@@ -43,10 +45,6 @@
 }
 
 .kind,
-.muted {
-  color: #a08b84;
-  font-size: 26rpx;
-}
 
 .row {
   display: flex;
@@ -110,7 +108,7 @@
 
 .sheet .label {
   margin-top: 32rpx;
-  color: #a08b84;
+  color: #7f6b64;
   font-size: 26rpx;
 }
 
@@ -300,7 +298,7 @@
 
 .add-title {
   font-size: 26rpx;
-  color: #a08b84;
+  color: #7f6b64;
   padding: 0 8rpx 12rpx;
 }
 
@@ -339,7 +337,7 @@
 .section-cap {
   margin: 24rpx 8rpx 12rpx;
   font-size: 26rpx;
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .decision {
@@ -392,7 +390,7 @@
 
 .dec-count {
   font-size: 26rpx;
-  color: #a08b84;
+  color: #7f6b64;
 }
 
 .dec-result {
@@ -462,4 +460,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.focus-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 32rpx 14rpx;
+  padding: 12rpx 20rpx;
+  border-radius: 16rpx;
+  background: #fdf1ee;
+  color: #8a3d48;
+  font-size: 22rpx;
+}
+
+.focus-clear {
+  color: #b06b76;
+}
+
+.day-photos {
+  margin: 0 0 14rpx;
+  padding: 12rpx 0;
+  color: #b06b76;
+  font-size: 22rpx;
 }

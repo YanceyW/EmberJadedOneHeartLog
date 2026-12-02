@@ -1,5 +1,6 @@
 const app = getApp();
-const { getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { getSheetInset, getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { setOverlay } = require("../../utils/overlay");
 const { defaultRemind } = require("../../utils/remind");
 
 function dayText(date) {
@@ -38,6 +39,7 @@ Component({
     scrollInto: "",
     hasMore: false,
     tabClearance: 120,
+    sheetInset: getSheetInset(),
   },
   observers: {
     active(value) {
@@ -47,6 +49,9 @@ Component({
           this.loadHistory();
         }
       }
+    },
+    settingsOpen(value) {
+      setOverlay("ask.settings", !!value);
     },
   },
   lifetimes: {
@@ -66,6 +71,7 @@ Component({
         this.unwatchClearance = null;
       }
       this.stopTyping();
+      setOverlay("ask.settings", false);
     },
   },
   pageLifetimes: {

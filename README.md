@@ -1,6 +1,6 @@
 # 炎都拾光
 
-给两个人用的微信小程序。现在能用的是：微信登录、互相确认对象、女性经期和排卵推算、纪念日、生日、小日程、心愿、一起决定、时光胶囊、首页天气、按生日生成的今日建议、课程表、法定节假日与调休，以及按每条记录自己的时机下发订阅消息提醒。首页的卡片可以长按管理，自己决定放哪几张、按什么顺序。相册、足迹、年度回顾在「我」里只有分段和空状态，还没有内容。
+给两个人用的微信小程序。现在能用的是：微信登录、互相确认对象、女性经期和排卵推算、纪念日、生日、小日程、心愿、一起决定、时光胶囊、首页天气、按生日生成的今日建议、课程表、法定节假日与调休，以及按每条记录自己的时机下发订阅消息提醒。首页的卡片可以长按管理，自己决定放哪几张、按什么顺序。相册、足迹、年度回顾也已经接上：三档清晰度的照片和视频、按城市记录的足迹和旅程、按年生成的回顾和海报，外加一条把照片、足迹、纪念日、胶囊和留言混在一起的时间轴。照片上传会自动读 EXIF 拍摄日期和 GPS 城市，读不到才用默认日期和当前位置；一张照片可以同时放进多个相册，时间和地点则自动分组。不同页面之间可以互相跳：照片看同一天的记录，记录看那天的照片，年度回顾的月份和城市直接进对应相册和城市页。
 
 不发布正式版。只有管理员、项目成员和体验成员能打开体验版。
 
@@ -9,14 +9,16 @@
 1. 用微信开发者工具打开本目录。云环境 ID 在本机的 `miniprogram/app.js` 里配置，不要写进 README 或其它公开文档。
 2. 在 `cloudfunctions` 上右键，先选云环境，再在 `api` 上选择「创建并部署：云端安装依赖（不上传 node_modules）」。
 3. DeepSeek 密钥和和风天气放在 `cloudfunctions/api/secret.js`。和风要填 API Host，以及 `QWEATHER_PRIVATE_KEY`（和已保存公钥成对的私钥全文，多行时用反引号包住）。这个文件已在 `.gitignore`，不进 Git。改完云函数后要重新部署，手机上才会生效。
-4. 云数据库集合会在云函数第一次成功调用后出现：`users`、`periods`、`anniversaries`、`birthdays`、`schedules`、`wishes`、`decisions`、`capsules`、`timetables`、`subscriptions`、`readings`、`asks`、`memories`、`notes`、`holidays`。权限选「仅管理端可读写」。改完云函数后要重新部署。
+4. 云数据库集合会在云函数第一次成功调用后出现：`users`、`periods`、`anniversaries`、`birthdays`、`schedules`、`wishes`、`decisions`、`capsules`、`timetables`、`subscriptions`、`readings`、`asks`、`memories`、`notes`、`holidays`、`albums`、`photos`、`trips`、`footprints`、`voices`。权限选「仅管理端可读写」。改完云函数后要重新部署。
 5. 提醒要配模板才发得出去。推荐让云函数自己去拉，不用手抄：在云开发控制台给 `api` 云函数加环境变量 `WX_APPSECRET`（微信后台「开发管理 → 开发设置」里的 AppSecret）。有了它，云函数会用 `WX_APPID`（不填则用本项目的 appid）换 access_token，再去读「我的模板」，连同每个模板关键词的真实 key 一起拿到，按模板标题自动对上日程 / 留言 / 经期 / 生日 / 纪念日 / 决定 / 胶囊 七个场景。
 6. 想手动指定也可以，加环境变量 `SUBSCRIBE_TEMPLATES` 覆盖，优先级最高：
    `{"schedule":{"id":"模板ID","fields":["thing1","thing2","date3","thing4"]}}`，`fields` 要和模板里关键词的顺序一致。
 7. 配好之后，小程序「我的 → 提醒设置」每一项都能点「+1」攒额度、点「试一条」真发一条。发不出去会直接告诉你原因（模板 ID 不对 / 关键词对不上 / 没额度）。想看每个场景最终对上了哪个模板，在云开发控制台调一次 `getSubscriptions`，返回的 `templates` 里每个场景都带着它配上的 `templateId`。
 8. `cloudfunctions/api/config.json` 里已经开好 `subscribeMessage.send` 权限，以及每小时整点跑一次的定时触发器（`0 0 * * * * *`）。触发器随云函数一起部署。建议顺手把环境变量 `SUBSCRIBE_STATE` 设成 `formal`（默认 `trial`）。
 9. 体验版在 mp.weixin.qq.com 的「管理 → 版本管理」里选择。体验二维码大约 7 天过期，过期后重新生成，不用重新选体验版。
-10. 位置只用于查天气。隐私指引里要声明位置信息并填写用途。没有定位时，首页可以手选城市。
+10. 位置只用于查天气和记录足迹。隐私指引里要声明位置信息、相册、相机和麦克风，并填写用途；保存海报和原图时还要声明「保存到相册」。没有定位时可以手选城市，足迹也可以手动搜地点。
+11. 照片和视频默认存压缩版；上传时勾「原图」「原视频」才额外保存原文件。云存储按量计费，体验版两个人用一般够，空间不够就在云开发控制台买存储包。
+12. 照片、足迹多起来以后，建议在云开发控制台给 `photos` 建 `takenAt`、`creatorOpenid + takenAt` 索引，给 `footprints` 建 `startDate`、`creatorOpenid + startDate` 索引，给 `albums` 建 `updatedAt` 索引。不建也能用，只是数据多了会慢一点。
 
 ## 文件是干什么的
 
@@ -30,10 +32,18 @@
 - `miniprogram/pages/timetable/settings`：课程表设置。谁能看（双方可见 / 仅自己）、回家周（每 N 周的第 K 周回家，基准周自己挑，改过的周可以一键清空）、分组、以及节次表。分组默认「早自习 / 上午 / 下午 / 晚自习」，点名字能改，能加自己的（最多 8 个，比如「午休」「课间操」），分组下还有节次时不允许删；列表顺序就是课表页的显示顺序。节次表有名称、起止时间、分组（点分组那两个字按你的分组顺序循环切）、上下移、删除、一键生成默认节次。时间可以直接打字（`6:40`、`0640`、`640` 都认，会归一成 `06:40`），也可以点 ▾ 用滚轮。节次分两套：「周一到周五」和「周六周日」，标签上直接写着各几节。周末默认跟工作日共用同一套，要不一样才打开「周末单独排」——打开时会把工作日那份复制过来，你再删改。周末不排课的话，课表页那两列会自动收起，打开「周末单独排」就回来了。
 - `miniprogram/pages/calendar`：月历、农历、事项图标、节假日「休 / 班」角标、今年的黄历宜忌，以及临近安排（含节假日）。点某一天能看到假期区间和调休安排。黄历在手机上计算，不请求模型。
 - `miniprogram/pages/records`：纪念日、生日、经期、日程、心愿放在一页，右上角「+」添加、「管理」多选删除，可以筛选类型，按日期或类型排序。顶部是「一起决定」：双方各投一票，可以按票数定或随机定，两台手机看到同一个结果。
-- `miniprogram/pages/mine`：头像、昵称、对象状态，右上角是编辑和设置；下面是相册、时光胶囊、足迹、年度回顾四段，时光胶囊可以封存和到期打开。
-- `miniprogram/pages/profile`：昵称、性别、对象和称呼、经期提醒（提前几天、几点），以及阳历或农历生日、时辰、出生地。
+- `miniprogram/pages/mine`：头像、昵称、对象状态和在一起的天数，下面是相册、胶囊、足迹、回顾四张记忆卡，再往下是「那年今日」、最近上传、时间轴和数据入口；右上角是编辑和设置。
+- `miniprogram/pages/album/index`：相册。按时间、地点或相册看；上传时可以一次选 9 张照片或 1 条视频，自动读 EXIF 拍摄日期和 GPS 城市，读不到才用默认日期和当前位置，每张都能单独改。勾「原图」「原视频」才存原文件。列表只拉缩略图，点开才加载预览图，点「查看原图」才下载原文件；视频先显示封面，点播放才拉播放地址。图片和封面会缓存在本机，按 LRU 淘汰。
+- `miniprogram/pages/album/detail`：单个相册，长按照片可以设封面，也能改名和删除。一张照片可以同时出现在多个相册里，删相册只移除成员，不删照片。
+- `miniprogram/pages/footprint/index`：足迹。地图、统计、旅程、按年分组和城市护照；添加时可以搜地点或直接取当前位置，选日期、类别、所属旅程和可见范围。
+- `miniprogram/pages/footprint/trip`：一次旅程的路线图、旅程日期内的照片和地点列表，可以生成旅行海报。
+- `miniprogram/pages/footprint/city`：一个城市去过几次、每次都去了哪，以及这个城市的照片。
+- `miniprogram/pages/review/index`：年度回顾。12 页：封面、年度数字、12 张照片墙、每月代表照和增减、城市次数和新解锁、第一次与最近、年度之最、纪念日和生日、心愿清单、决定/胶囊/留言、关键词和 AI 年度信、结尾；月份、城市、心愿、照片都能点进对应页面。可保存海报或分享。
+- `miniprogram/pages/timeline/index`：时间轴。照片、足迹、纪念日、胶囊、留言和愿望按时间混排，每条都带「谁拍的 / 谁记下的 / 谁封的」和「都都 给我的留言」这类称谓，可以按类型筛。
+- `miniprogram/pages/capsule/index`：时光胶囊。可以写文字、录一段最长 10 分钟的语音，选开启日期和可见范围，到期才能打开。
+- `miniprogram/pages/profile`：昵称、头像（可裁剪）、性别、对象和称呼、在一起的日子、经期提醒（提前几天、几点），以及阳历或农历生日、时辰、出生地。
 - `miniprogram/pages/partner`：选择或取消对象。双方都确认后才互相看见。
-- `miniprogram/pages/settings`：设置页，分成三组：权限（位置）、订阅推送（进提醒设置）、数据安全（清空自己的数据）。
+- `miniprogram/pages/settings`：设置页，分成几组：相册与缓存（缓存上限、清缓存、存储用量）、年度回顾（是否让 AI 总结、是否带聊天和经期）、订阅推送（进提醒设置）、数据（导出 JSON、清空自己的数据）。
 - `miniprogram/pages/notify`：提醒设置。7 类提醒各自一个开关、系统授权状态、剩余条数、「+1」和「试一条」。关掉某项后不再申请也不再推送，已攒的条数保留。「试一条」会用真实模板发一次，配错了当场就能看到原因。
 - `miniprogram/components/remind-picker`：提醒时机的三列选择器（日期 / 时 / 分），日程、生日、纪念日、胶囊、经期共用。日期列按目标日排出来，选中后换算成「提前几天」存库。
 - `miniprogram/pages/ask`：AI 聊天面板（嵌在主页 swiper 中间）。按文字量显示以往对话，右上角可以改记忆，也可以多选删除聊天记录。说一句带日期的事，AI 会先给一张确认卡，点「记下」才写进日程；问最近安排会去查日程、纪念日和阳历生日。模型不会直接写库。
@@ -44,11 +54,20 @@
 - `miniprogram/utils/cycle.js`：经期、排卵和易孕期的推算。
 - `miniprogram/utils/filter.js`：月历筛选记在本机，按微信账号分开。
 - `miniprogram/utils/home-cards.js`：首页卡片的顺序和增减也记在本机。存的是「现在有哪几张」和「我主动删掉过哪几张」，这样以后新加卡片类型时不会硬塞回被删掉的位置。
+- `miniprogram/utils/exif.js`：读 JPEG 前 256KB，解析拍摄日期和 GPS；解析不到就安静回退。
+- `miniprogram/utils/album-ids.js`：相册归属归一化，新数据用 `albumIds`，旧数据回退到 `albumId`。
+- `miniprogram/utils/jump.js`：跨页跳到「记录」时先回主页面，再把焦点交给记录面板。
+- `miniprogram/utils/media.js`：清晰度档位（缩略图 400 / 预览 1440 / 压缩版 / 播放版 / 原文件）和压缩、取文件信息、拼接云存储路径。
+- `miniprogram/utils/upload.js`：上传队列。先传缩略图，再传压缩版；勾了「原图 / 原视频」才额外传原文件。原视频传失败不丢播放版，只在记录里留一条错误。
+- `miniprogram/utils/media-cache.js`：本机图片缓存。只缓存缩略图和预览图，按 LRU 淘汰到上限的七成，正在看的文件加锁不淘汰，索引存在 `USER_DATA_PATH/media-cache/index.json`。
+- `miniprogram/utils/media-loader.js`：先找本机缓存，没有才下载，下载完写回缓存。
+- `miniprogram/utils/privacy.js`：相册、相机、录音、保存图片前统一走 `wx.requirePrivacyAuthorize`；低版本基础库直接放行。
+- `miniprogram/utils/review-stats.js`、`miniprogram/utils/footprint-stats.js`：年度柱状图、峰值月份、关键词、按年分组和城市统计的纯函数，`tests/stats-selfcheck.js` 直接测。
 - `miniprogram/utils/lunar.js`：生日滚轮和月历农历。换算用 `utils/lunar-lib.js`（lunar-javascript 1.7.8，MIT）。
 - `miniprogram/utils/almanac.js`：黄历宜忌。1920–2100 范围内任何一年都能算，不是只有今年。
 - `miniprogram/utils/festivals.js`：**节假日与节日，全项目只在这里维护**。阳历节日、农历节日、法定节假日和调休都在这。法定节假日是项目里唯一会过期的数据，见下面「需要你手工维护的东西」。
 - `miniprogram/utils/sky.js`：天气卡片的时段、配色和粒子。画布铺满整张卡片，文字压在画布上面。
-- `cloudfunctions/api/index.js`：唯一的云函数。按 `action` 处理登录、资料、对象、经期、纪念日、日程、心愿、一起决定、时光胶囊、课程表、节假日、订阅额度、天气、今日建议、留言和追问；今日建议每人只存最新一条，生成时覆盖上一条并清掉更早的记录。另外接管定时触发器，每小时按每条记录的提醒时机下发订阅消息。模板 ID 和关键词优先从微信接口自动读取（`WX_APPSECRET`），`SUBSCRIBE_TEMPLATES` 可手动覆盖。课程表一人一份存在 `timetables`，分组表（`groups`，最多 8 个，可改名可增删，节次上只存 key）和节次一起存；工作日和周末各有一套节次（周末那套为空就是跟工作日共用），每套上限 16 节、一周最多 200 节课，回家周按「每 N 周的第 K 周」轮换，也可以单独指定某一周。节假日存在 `holidays` 集合，每天凌晨 4 点自动抓取并写入（见下）。
+- `cloudfunctions/api/index.js`：唯一的云函数。按 `action` 处理登录、资料、对象、经期、纪念日、日程、心愿、一起决定、时光胶囊、课程表、节假日、订阅额度、天气、今日建议、留言和追问、相册和照片、足迹和旅程、时间轴、年度回顾和数据导出；今日建议每人只存最新一条，生成时覆盖上一条并清掉更早的记录。另外接管定时触发器，每小时按每条记录的提醒时机下发订阅消息。模板 ID 和关键词优先从微信接口自动读取（`WX_APPSECRET`），`SUBSCRIBE_TEMPLATES` 可手动覆盖。课程表一人一份存在 `timetables`，分组表（`groups`，最多 8 个，可改名可增删，节次上只存 key）和节次一起存；工作日和周末各有一套节次（周末那套为空就是跟工作日共用），每套上限 16 节、一周最多 200 节课，回家周按「每 N 周的第 K 周」轮换，也可以单独指定某一周。节假日存在 `holidays` 集合，每天凌晨 4 点自动抓取并写入（见下）。
 - `cloudfunctions/api/config.json`：云调用权限（`subscribeMessage.send`）和每小时整点的定时触发器。
 - 云端配置（环境变量）：`WX_APPSECRET`（拉模板，必填其一）、`WX_APPID`（默认用本项目的）、`SUBSCRIBE_TEMPLATES`（手动覆盖模板）、`SUBSCRIBE_STATE`（`trial` / `formal`）。
 - `cloudfunctions/api/secret.js`：DeepSeek 密钥和和风天气密钥，只留在本机和云端。
@@ -135,15 +154,17 @@ lunar-javascript 1.7.8（MIT）。**农历、闰月、二十四节气、黄历�
 | `miniprogram/app.js` 里的云环境 ID | 换云环境时 |
 | 体验版二维码 | 约 7 天过期，在「管理 → 版本管理」重新生成，不用重新选体验版 |
 
-### 7. 改天色代码后跑一下自测
+### 7. 改天色或统计代码后跑一下自测
 
 首页天气卡那片天空（太阳升落、月亮轨迹、云雨雪雾、雪在边框上堆积）全是 canvas 手算的，算错了肉眼很难发现，所以配了一套自动检查：
 
 ```bash
 node tests/sky-selfcheck.js
+node tests/stats-selfcheck.js
+node tests/exif-selfcheck.js
 ```
 
-最后打印 `sky self-check ok` 就是好的。它**不进小程序包**（不在 `miniprogram/` 里），平时不用管；改了 `miniprogram/utils/sky.js` 再跑一遍。
+最后打印 `sky self-check ok` / `stats self-check ok` / `exif self-check ok` 就是好的。它们**不进小程序包**（不在 `miniprogram/` 里），平时不用管；改了 `utils/sky.js`、`utils/review-stats.js`、`utils/footprint-stats.js`、`utils/cache-policy.js` 或 `utils/exif.js` 再跑一遍。
 
 ### 哪些数据是算出来的、永远不会过期
 

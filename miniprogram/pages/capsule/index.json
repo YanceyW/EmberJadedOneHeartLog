@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "时光胶囊",
+  "usingComponents": {
+    "remind-picker": "/components/remind-picker/index"
+  }
+}

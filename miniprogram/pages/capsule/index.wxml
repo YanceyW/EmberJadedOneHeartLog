@@ -1,0 +1,53 @@
+<view class="page">
+  <view class="head">
+    <view>
+      <view class="title">时光胶囊</view>
+      <view class="muted">把一段话封存给以后的你们</view>
+    </view>
+    <view class="add" bindtap="openNew">封一个</view>
+  </view>
+
+  <view class="cap-item" wx:for="{{capsules}}" wx:key="id" data-id="{{item.id}}" bindtap="openItem">
+    <view class="cap-line">
+      <view class="cap-title">{{item.title}}</view>
+      <view class="cap-state {{item.due ? 'due' : ''}}">{{item.due ? "可以打开" : "还有 " + item.daysLeft + " 天"}}</view>
+    </view>
+    <view class="cap-sub">{{item.openAt}} 开启{{item.mine ? "" : " · TA 封的"}}</view>
+  </view>
+
+  <view class="muted empty" wx:if="{{!capsules.length && !loading}}">还没有胶囊。写一段话，定个以后的日子再打开。</view>
+
+  <view class="mask" wx:if="{{capOpen}}" bindtap="closeCap">
+    <view class="sheet" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
+      <block wx:if="{{capView}}">
+        <view class="sheet-title">{{capView.title}}</view>
+        <view class="cap-content">{{capView.content}}</view>
+        <view class="voice" wx:if="{{capView.voiceUrl}}" bindtap="playVoice">▶ 听一段语音（{{capView.voiceDuration}} 秒）</view>
+        <view class="btn" bindtap="closeCap">收好</view>
+        <view class="cap-del" data-id="{{capView.id}}" bindtap="deleteItem">销毁这个胶囊</view>
+      </block>
+      <block wx:elif="{{cf}}">
+        <view class="sheet-title">封一个时光胶囊</view>
+        <input class="field" placeholder-class="ph" value="{{cf.title}}" placeholder="给这段文字起个名字" maxlength="30" bindinput="onTitle" />
+        <textarea class="textarea" placeholder-class="ph" value="{{cf.content}}" placeholder="想对以后的你们说什么（不写也可以，录一段语音）" maxlength="1000" bindinput="onContent" />
+        <view class="label">语音（可选，最长 10 分钟）</view>
+        <view class="row">
+          <view class="chip {{recording ? 'on' : ''}}" bindtap="toggleRecord">{{recording ? "停止录音 · " + recordSeconds + "s" : (voiceFileID ? "重新录" : "开始录音")}}</view>
+          <view class="chip" wx:if="{{voiceTemp && !recording}}" bindtap="playDraftVoice">{{uploadingVoice ? "上传中…" : "试听 " + voiceDuration + "s"}}</view>
+          <view class="chip" wx:if="{{voiceTemp && !recording}}" bindtap="clearVoice">删掉语音</view>
+        </view>
+        <view class="label">开启日期</view>
+        <picker mode="date" start="{{capToday}}" value="{{cf.openAt}}" bindchange="onDate">
+          <view class="picker">{{cf.openAt}}</view>
+        </picker>
+        <view class="label">谁能看</view>
+        <view class="row">
+          <view class="chip {{cf.visibility === 'both' ? 'on' : ''}}" data-value="both" bindtap="onVisibility">双方都能看</view>
+          <view class="chip {{cf.visibility === 'self' ? 'on' : ''}}" data-value="self" bindtap="onVisibility">只有我自己</view>
+        </view>
+        <remind-picker value="{{cf.remind}}" target-date="{{capRemindDate}}" hint="到日子会提醒你们回来打开" bind:change="onRemind" />
+        <view class="btn {{capSaving ? 'off' : ''}}" bindtap="save">{{capSaving ? "封存中…" : "封起来"}}</view>
+      </block>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,62 @@
+<view class="viewer" wx:if="{{show}}" catchtouchmove="noop">
+  <swiper class="stage" current="{{current}}" bindchange="onChange">
+    <swiper-item wx:for="{{items}}" wx:key="id">
+      <block wx:if="{{index === current}}">
+        <video wx:if="{{playing && videoUrl}}" class="video" src="{{videoUrl}}" autoplay controls object-fit="contain" bindended="stopVideo"></video>
+        <image wx:elif="{{item.kind !== 'video'}}" class="photo" src="{{originalUrl || previewUrl || item.thumbUrl}}" mode="aspectFit" />
+        <view wx:else class="video-cover" bindtap="playVideo">
+          <image class="photo" src="{{previewUrl || item.thumbUrl}}" mode="aspectFit" />
+          <view class="play"><view class="play-tri"></view></view>
+        </view>
+      </block>
+      <image wx:else class="photo" src="{{item.thumbUrl}}" mode="aspectFit" />
+    </swiper-item>
+  </swiper>
+
+  <view class="top">
+    <view class="round" bindtap="onClose">✕</view>
+    <view class="top-right">
+      <view wx:if="{{current_meta.hasOriginal && originalUrl}}" class="chip on">{{current_meta.kind === 'video' ? '原画质已载入' : '原图已载入'}}</view>
+      <view wx:elif="{{current_meta.hasOriginal}}" class="chip" bindtap="showOriginal">{{current_meta.kind === 'video' ? '原画质' : '查看原图'}}</view>
+    </view>
+  </view>
+
+  <view class="bottom" catchtap="noop">
+    <view class="cap" wx:if="{{caption}}">{{caption}}</view>
+    <view class="cap muted" wx:else>{{current_meta.takenAt}}</view>
+    <view
+      class="links"
+      wx:if="{{linked.schedules.length || linked.anniversaries.length || linked.footprints.length || linked.albums.length || linked.wish || linked.trip}}"
+    >
+      <text class="links-head">同一天</text>
+      <view class="links-row">
+        <view class="link-chip" wx:for="{{linked.schedules}}" wx:key="id" data-kind="schedule" data-id="{{item.id}}" bindtap="openLinked">{{item.title}}</view>
+        <view class="link-chip" wx:for="{{linked.anniversaries}}" wx:key="id" data-kind="anniversary" data-id="{{item.id}}" bindtap="openLinked">{{item.title}}</view>
+        <view class="link-chip" wx:for="{{linked.footprints}}" wx:key="id" data-kind="footprint" data-city="{{item.city}}" bindtap="openLinked">{{item.city || item.title}}</view>
+        <view class="link-chip" wx:if="{{linked.wish}}" data-kind="wish" data-id="{{linked.wish.id}}" bindtap="openLinked">心愿 · {{linked.wish.title}}</view>
+        <view class="link-chip" wx:if="{{linked.trip}}" data-kind="trip" data-id="{{linked.trip.id}}" bindtap="openLinked">旅程 · {{linked.trip.title}}</view>
+        <view class="link-chip" wx:for="{{linked.albums}}" wx:key="id" data-kind="album" data-id="{{item.id}}" bindtap="openLinked">相册 · {{item.title}}</view>
+      </view>
+    </view>
+    <view class="acts">
+      <view class="act {{liked ? 'on' : ''}}" bindtap="toggleLike">
+        <text class="heart">♥</text>
+        <text>{{likes.length}}</text>
+      </view>
+      <view class="act" bindtap="saveImage">保存</view>
+      <view class="act danger" wx:if="{{current_meta.mine}}" bindtap="askDelete">删除</view>
+    </view>
+    <scroll-view class="comments" scroll-y wx:if="{{comments.length}}">
+      <view class="comment" wx:for="{{comments}}" wx:key="at">
+        <text class="who">{{item.name}}</text>
+        <text class="what">{{item.text}}</text>
+      </view>
+    </scroll-view>
+    <view class="comment-line">
+      <input class="comment-input" value="{{draft}}" placeholder="说一句" placeholder-class="ph" maxlength="100" bindinput="onDraft" />
+      <view class="send" bindtap="sendComment">发送</view>
+    </view>
+  </view>
+
+  <view class="loading" wx:if="{{loading}}">载入中…</view>
+</view>

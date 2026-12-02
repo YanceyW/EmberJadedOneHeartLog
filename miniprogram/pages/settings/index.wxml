@@ -19,11 +19,62 @@
   </view>
   <view class="muted note">日程、留言、经期、生日、纪念日、决定结果、胶囊到期各自单独开关。想让对方收到哪一项，就要对方自己进去攒额度。</view>
 
-  <view class="group-title">数据安全</view>
+  <view class="group-title">相册与缓存</view>
+  <view class="card item">
+    <view class="grow">
+      <view>云端占用</view>
+      <view class="muted">{{storageText}}</view>
+    </view>
+  </view>
+  <view class="card item" bindtap="setCacheLimit">
+    <view class="grow">
+      <view>缩略图缓存</view>
+      <view class="muted">{{cacheText}} · 上限 {{cacheLimitText}}</view>
+    </view>
+    <view class="go">›</view>
+  </view>
+  <view class="card item" bindtap="clearCache">
+    <view class="grow">
+      <view>清空缓存</view>
+      <view class="muted">只清本地缩略图和预览图，云端照片不受影响</view>
+    </view>
+  </view>
+
+  <view class="group-title">年度回顾</view>
+  <view class="card item">
+    <view class="grow">
+      <view>AI 写总结</view>
+      <view class="muted">发送这一年的文字记录给 DeepSeek；不含照片、视频、逐字聊天和经期</view>
+    </view>
+    <switch checked="{{reviewAI}}" color="#e9899a" data-key="reviewAI" bindchange="toggleReview" />
+  </view>
+  <view class="card item">
+    <view class="grow">
+      <view>包含聊天摘要</view>
+      <view class="muted">只发聊天主题，默认关闭</view>
+    </view>
+    <switch checked="{{reviewIncludeChat}}" color="#e9899a" data-key="reviewIncludeChat" bindchange="toggleReview" />
+  </view>
+  <view class="card item">
+    <view class="grow">
+      <view>包含经期数量</view>
+      <view class="muted">只发次数统计，默认关闭</view>
+    </view>
+    <switch checked="{{reviewIncludePeriod}}" color="#e9899a" data-key="reviewIncludePeriod" bindchange="toggleReview" />
+  </view>
+
+  <view class="group-title">数据与备份</view>
+  <view class="card item" bindtap="exportData">
+    <view class="grow">
+      <view>导出文字备份</view>
+      <view class="muted">JSON 文件，通过微信分享；照片和视频不打包</view>
+    </view>
+    <view class="go">›</view>
+  </view>
   <view class="card item" bindtap="askClearData">
     <view class="grow">
       <view class="danger-title">清空我的数据</view>
-      <view class="muted">删掉自己创建的记录、心愿、决定、胶囊、留言和聊天；对象关系和资料保留，删了不能恢复</view>
+      <view class="muted">删掉自己创建的记录、照片、足迹、心愿、决定、胶囊、留言和聊天；对象关系和资料保留，删了不能恢复</view>
     </view>
   </view>
 </view>

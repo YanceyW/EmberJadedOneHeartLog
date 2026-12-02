@@ -1,0 +1,42 @@
+<view class="page">
+  <view class="head" wx:if="{{album}}">
+    <image wx:if="{{album.coverUrl}}" class="head-cover" src="{{album.coverUrl}}" mode="aspectFill" />
+    <view wx:else class="head-cover fallback"></view>
+    <view class="head-copy">
+      <view class="head-title">{{album.title}}</view>
+      <view class="muted">{{photos.length}} 张照片</view>
+      <view class="head-actions">
+        <view class="pill" bindtap="rename">改名</view>
+        <view class="pill danger" bindtap="removeAlbum">删除相册</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="grid">
+    <view
+      class="cell"
+      wx:for="{{photos}}"
+      wx:key="id"
+      data-id="{{item.id}}"
+      bindtap="openViewer"
+      bindlongpress="setCover"
+    >
+      <image class="cell-img" src="{{item.thumbUrl}}" mode="aspectFill" lazy-load />
+      <view class="play" wx:if="{{item.kind === 'video'}}"><view class="play-tri"></view></view>
+      <view class="dur" wx:if="{{item.kind === 'video'}}">{{item.durLabel}}</view>
+    </view>
+  </view>
+
+  <view class="muted empty" wx:if="{{!photos.length && !loading}}">这个相册还没有照片。去「时间」里点照片，选「加入相册」。</view>
+  <view class="muted tip" wx:if="{{photos.length}}">长按照片可以设为相册封面</view>
+
+  <view class="tail"></view>
+
+  <photo-viewer
+    items="{{viewerItems}}"
+    index="{{viewerIndex}}"
+    show="{{viewerOpen}}"
+    bind:close="closeViewer"
+    bind:delete="deletePhoto"
+  />
+</view>

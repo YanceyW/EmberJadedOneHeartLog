@@ -1,0 +1,151 @@
+<view class="page">
+  <view class="stats">
+    <view class="stat">
+      <view class="num">{{summary.cityCount}}</view>
+      <view class="label">个城市</view>
+    </view>
+    <view class="stat">
+      <view class="num">{{summary.provinceCount}}</view>
+      <view class="label">个省</view>
+    </view>
+    <view class="stat">
+      <view class="num">{{summary.tripCount}}</view>
+      <view class="label">次旅行</view>
+    </view>
+    <view class="stat">
+      <view class="num">{{summary.dayCount}}</view>
+      <view class="label">天在路上</view>
+    </view>
+  </view>
+
+  <map
+    class="map"
+    latitude="{{map.latitude}}"
+    longitude="{{map.longitude}}"
+    scale="{{map.scale}}"
+    markers="{{map.markers}}"
+    include-points="{{map.points}}"
+    enable-zoom="{{true}}"
+    enable-scroll="{{true}}"
+  ></map>
+
+  <scroll-view class="filters" scroll-x enhanced show-scrollbar="{{false}}">
+    <view class="chip {{filter === 'all' ? 'on' : ''}}" data-key="all" bindtap="setFilter">全部</view>
+    <view class="chip {{filter === 'year' ? 'on' : ''}}" data-key="year" bindtap="setFilter">今年</view>
+    <view class="chip {{filter === 'travel' ? 'on' : ''}}" data-key="travel" bindtap="setFilter">旅行</view>
+    <view class="chip {{filter === 'date' ? 'on' : ''}}" data-key="date" bindtap="setFilter">约会</view>
+    <view class="chip ghost" bindtap="createTrip">＋ 新建旅程</view>
+  </scroll-view>
+
+  <block wx:if="{{trips.length}}">
+    <view class="sec">旅程</view>
+    <view class="trip" wx:for="{{trips}}" wx:key="id" data-id="{{item.id}}" bindtap="openTrip">
+      <image wx:if="{{item.coverUrl}}" class="trip-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+      <view wx:else class="trip-cover fallback"></view>
+      <view class="trip-body">
+        <view class="trip-title">{{item.title}}</view>
+        <view class="muted">{{item.startDate}} - {{item.endDate}} · {{item.days}} 天</view>
+        <view class="muted">{{item.footprintCount}} 个地方 · {{item.cityCount}} 个城市</view>
+      </view>
+      <view class="arrow">›</view>
+    </view>
+  </block>
+
+  <block wx:for="{{groups}}" wx:key="year" wx:for-item="group">
+    <view class="sec">{{group.year}}</view>
+    <view class="foot" wx:for="{{group.items}}" wx:key="id" data-id="{{item.id}}" bindtap="openDetail">
+      <view class="foot-dot"></view>
+      <view class="foot-body">
+        <view class="foot-title">{{item.title}}</view>
+        <view class="muted">{{item.city}}<text wx:if="{{item.province}}"> · {{item.province}}</text> · {{item.startDate}}</view>
+        <view class="muted" wx:if="{{item.note}}">{{item.note}}</view>
+      </view>
+      <view class="foot-days">{{item.days}} 天</view>
+    </view>
+  </block>
+
+  <view class="muted empty" wx:if="{{!groups.length && !loading}}">还没有足迹。点右下角「记一个地方」。</view>
+
+  <block wx:if="{{summary.cities.length}}">
+    <view class="sec">城市护照</view>
+    <view class="passport">
+      <view class="stamp" wx:for="{{summary.cities}}" wx:key="city" data-city="{{item.city}}" bindtap="openCity">
+        <view class="stamp-city">{{item.city}}</view>
+        <view class="stamp-count">{{item.count}} 次</view>
+        <view class="stamp-date">{{item.firstDate}}</view>
+      </view>
+    </view>
+  </block>
+
+  <view class="tail"></view>
+  <view class="fab" bindtap="openAdd">记一个地方</view>
+
+  <view class="mask" wx:if="{{addOpen}}" bindtap="closeAdd">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-title">记一个地方</view>
+
+      <block wx:if="{{step === 'search'}}">
+        <view class="search-row">
+          <input class="field grow" value="{{keyword}}" placeholder="搜城市，比如 大理" bindinput="onKeyword" bindconfirm="search" />
+          <view class="locate" bindtap="useCurrent">{{locating ? "定位中" : "当前位置"}}</view>
+        </view>
+        <view class="search-btn" bindtap="search">{{searching ? "搜索中…" : "搜索城市"}}</view>
+        <view class="result" wx:for="{{results}}" wx:key="cityId" data-index="{{index}}" bindtap="pickPlace">
+          <view class="result-name">{{item.name}}</view>
+          <view class="muted">{{item.province}} {{item.city}}</view>
+        </view>
+        <view class="muted tip" wx:if="{{!results.length}}">输入城市名搜索；也可以直接用当前位置。</view>
+      </block>
+
+      <block wx:else>
+        <view class="picked">
+          <view class="picked-name">{{form.city || form.title}}</view>
+          <view class="picked-change" bindtap="backToSearch">换一个</view>
+        </view>
+        <view class="label">怎么称呼这个地方</view>
+        <input class="field" value="{{form.title}}" placeholder="比如 洱海" bindinput="onTitle" />
+        <view class="label">日期</view>
+        <view class="date-row">
+          <picker mode="date" value="{{form.startDate}}" bindchange="onStart"><view class="field">{{form.startDate}}</view></picker>
+          <text class="dash">到</text>
+          <picker mode="date" value="{{form.endDate}}" bindchange="onEnd"><view class="field">{{form.endDate}}</view></picker>
+        </view>
+        <view class="label">类型</view>
+        <view class="row">
+          <view
+            class="chip {{form.category === item.key ? 'on' : ''}}"
+            wx:for="{{categories}}"
+            wx:key="key"
+            data-key="{{item.key}}"
+            bindtap="onCategory"
+          >{{item.name}}</view>
+        </view>
+        <view class="label">归入旅程</view>
+        <picker mode="selector" range="{{tripNames}}" value="{{tripIndex}}" bindchange="onTrip">
+          <view class="field">{{tripNames[tripIndex]}}</view>
+        </picker>
+        <view class="label">备注</view>
+        <input class="field" value="{{form.note}}" placeholder="选填" bindinput="onNote" />
+        <view class="label">谁可以看</view>
+        <view class="row">
+          <view class="chip {{form.visibility === 'both' ? 'on' : ''}}" data-value="both" bindtap="onVisibility">双方可见</view>
+          <view class="chip {{form.visibility === 'self' ? 'on' : ''}}" data-value="self" bindtap="onVisibility">仅自己</view>
+        </view>
+        <view class="btn" bindtap="save">记下来</view>
+      </block>
+    </view>
+  </view>
+
+  <view class="mask" wx:if="{{detail}}" bindtap="closeDetail">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-title">{{detail.title}}</view>
+      <view class="muted">{{detail.city}}<text wx:if="{{detail.province}}"> · {{detail.province}}</text></view>
+      <view class="muted">{{detail.startDate}} - {{detail.endDate}} · {{detail.days}} 天</view>
+      <view class="detail-note" wx:if="{{detail.note}}">{{detail.note}}</view>
+      <view class="row" wx:if="{{detail.mine}}">
+        <view class="btn danger" bindtap="deleteDetail">删掉这条足迹</view>
+      </view>
+      <view class="btn plain" bindtap="closeDetail">收起</view>
+    </view>
+  </view>
+</view>

@@ -7,6 +7,8 @@ const zlib = require("zlib");
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
 const db = cloud.database();
+const _ = db.command;
+const $ = db.command.aggregate;
 const COLLECTIONS = [
   "users",
   "periods",
@@ -23,6 +25,11 @@ const COLLECTIONS = [
   "memories",
   "notes",
   "holidays",
+  "albums",
+  "photos",
+  "trips",
+  "footprints",
+  "voices",
 ];
 const MALE_ROLES = ["男友", "未婚夫", "丈夫"];
 const FEMALE_ROLES = ["女友", "未婚妻", "妻子"];
@@ -60,6 +67,8 @@ exports.main = async (event) => {
         return await session(OPENID);
       case "saveProfile":
         return await saveProfile(OPENID, event);
+      case "saveAvatar":
+        return await saveAvatar(OPENID, event.fileID);
       case "savePartnerCycle":
         return await savePartnerCycle(OPENID, event);
       case "listPeople":
@@ -142,6 +151,64 @@ exports.main = async (event) => {
         return await saveMemory(OPENID, event.text);
       case "ask":
         return await ask(OPENID, event.question);
+      case "memorySummary":
+        return await memorySummary(OPENID);
+      case "albumSummary":
+        return await albumSummary(OPENID);
+      case "listPhotos":
+        return await listPhotos(OPENID, event);
+      case "savePhoto":
+        return await savePhoto(OPENID, event);
+      case "photoDetail":
+        return await photoDetail(OPENID, event);
+      case "savePhotoMeta":
+        return await savePhotoMeta(OPENID, event);
+      case "deletePhotos":
+        return await deletePhotos(OPENID, event);
+      case "listAlbums":
+        return await listAlbums(OPENID);
+      case "saveAlbum":
+        return await saveAlbum(OPENID, event);
+      case "deleteAlbum":
+        return await deleteAlbum(OPENID, event);
+      case "likePhoto":
+        return await likePhoto(OPENID, event);
+      case "commentPhoto":
+        return await commentPhoto(OPENID, event);
+      case "memoriesToday":
+        return await memoriesToday(OPENID);
+      case "searchPlace":
+        return await searchPlace(event);
+      case "reversePlace":
+        return await reversePlace(event);
+      case "footprintSummary":
+        return await footprintSummary(OPENID);
+      case "listTrips":
+        return await listTrips(OPENID);
+      case "saveTrip":
+        return await saveTrip(OPENID, event);
+      case "deleteTrip":
+        return await deleteTrip(OPENID, event);
+      case "listFootprints":
+        return await listFootprints(OPENID, event);
+      case "saveFootprint":
+        return await saveFootprint(OPENID, event);
+      case "deleteFootprint":
+        return await deleteFootprint(OPENID, event);
+      case "saveVoice":
+        return await saveVoice(OPENID, event);
+      case "deleteVoice":
+        return await deleteVoice(OPENID, event);
+      case "voiceDetail":
+        return await voiceDetail(OPENID, event);
+      case "listTimeline":
+        return await listTimeline(OPENID, event);
+      case "annualReview":
+        return await annualReview(OPENID, event);
+      case "saveReviewSettings":
+        return await saveReviewSettings(OPENID, event);
+      case "exportData":
+        return await exportData(OPENID);
       default:
         return { ok: false, message: "未知操作" };
     }
@@ -181,6 +248,8 @@ const USER_FIELDS = [
   "cycleLength",
   "periodLength",
   "periodRemind",
+  "togetherSince",
+  "avatarFileID",
 ];
 
 function filled(value) {
@@ -307,6 +376,11 @@ function publicUser(user) {
     birthDate: user.birthDate || "",
     birthHour: user.birthHour || "",
     birthPlace: user.birthPlace || "",
+    togetherSince: user.togetherSince || "",
+    avatarFileID: user.avatarFileID || "",
+    reviewAI: user.reviewAI !== false,
+    reviewIncludeChat: user.reviewIncludeChat === true,
+    reviewIncludePeriod: user.reviewIncludePeriod === true,
   };
 }
 
@@ -364,6 +438,12 @@ async function listByOwner(collection, ownerOpenid) {
     return [];
   }
   const res = await db.collection(collection).where({ ownerOpenid }).limit(100).get();
+  return res.data;
+}
+
+/** 按 creatorOpenid 拉自己的记录；导出和统计用，最多 500 条。 */
+async function listByCreator(collection, openid, limit = 500) {
+  const res = await db.collection(collection).where({ creatorOpenid: openid }).limit(clampNumber(limit, 1, 500, 500)).get();
   return res.data;
 }
 
@@ -465,12 +545,32 @@ async function saveProfile(openid, event) {
     data.periodRemind = { ...data.periodRemind, enabled: false };
   }
   data.partnerTitle = user.chosenOpenid ? cleanPartnerTitle(event.partnerTitle, partner) : "";
+  const since = String(event.togetherSince || "").trim();
+  if (since) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) {
+      throw new Error("在一起的日子格式不对");
+    }
+    if (since > todayShanghai()) {
+      throw new Error("在一起的日子不能是未来");
+    }
+    data.togetherSince = since;
+  } else if (user.togetherSince) {
+    data.togetherSince = user.togetherSince;
+  }
+  if (event.avatarFileID !== undefined) {
+    data.avatarFileID = String(event.avatarFileID || "").slice(0, 300);
+  }
   await updateUser(openid, user, data);
   return session(openid);
 }
 
-async function savePartnerCycle(openid, event) {
+async function saveAvatar(openid, fileID) {
   const user = await ensureUser(openid);
+  await updateUser(openid, user, { avatarFileID: String(fileID || "").slice(0, 300), updatedAt: Date.now() });
+  return session(openid);
+}
+
+async function savePartnerCycle(openid, event) {  const user = await ensureUser(openid);
   const partner = user.chosenOpenid ? await findUser(user.chosenOpenid) : null;
   if (!(isMutual(user, partner) && user.gender === "male" && partner.gender === "female")) {
     throw new Error("现在不能修改对象的周期设置");
@@ -517,6 +617,16 @@ async function choosePartner(openid, targetOpenid) {
   }
   const user = await ensureUser(openid);
   await updateUser(openid, user, { chosenOpenid: targetOpenid, updatedAt: Date.now() });
+  // 双方都选了对方的那一刻，如果还没记过在一起的日子，就补上今天。
+  if (target.chosenOpenid === openid) {
+    const today = todayShanghai();
+    if (!user.togetherSince) {
+      await updateUser(openid, user, { togetherSince: today, updatedAt: Date.now() });
+    }
+    if (!target.togetherSince) {
+      await db.collection("users").doc(target._id).update({ data: { togetherSince: today, updatedAt: Date.now() } });
+    }
+  }
   return session(openid);
 }
 
@@ -794,10 +904,15 @@ async function saveWish(openid, event) {
     throw new Error("先写想要什么");
   }
   const targetDate = event.targetDate && /^\d{4}-\d{2}-\d{2}$/.test(event.targetDate) ? event.targetDate : "";
+  const status = event.status === "done" ? "done" : event.status === "doing" ? "doing" : "idea";
   const data = {
     creatorOpenid: openid,
     title,
     targetDate,
+    status,
+    completedAt: status === "done" ? String(event.completedAt || todayShanghai()) : "",
+    completionPhotoId: status === "done" ? String(event.completionPhotoId || "") : "",
+    place: status === "done" ? String(event.place || "").trim().slice(0, 40) : "",
     visibility: readVisibility(event.visibility),
     updatedAt: Date.now(),
   };
@@ -1032,8 +1147,9 @@ async function saveCapsule(openid, event) {
     throw new Error("先写个标题");
   }
   const content = String(event.content || "").trim().slice(0, 1000);
-  if (!content) {
-    throw new Error("先写点内容再封存");
+  const voiceFileID = String(event.voiceFileID || "").slice(0, 300);
+  if (!content && !voiceFileID) {
+    throw new Error("先写点内容或录一段语音再封存");
   }
   const openAt = parseDate(event.openAt);
   if (openAt < todayShanghai()) {
@@ -1044,16 +1160,17 @@ async function saveCapsule(openid, event) {
     title,
     content,
     openAt,
+    voiceFileID,
+    voiceDuration: clampNumber(event.voiceDuration, 0, 600, 0),
     visibility: readVisibility(event.visibility),
     remind: readRemind(event.remind),
     updatedAt: Date.now(),
   };
   if (event.id) {
-    await assertOwner("capsules", event.id, openid);
-    await db.collection("capsules").doc(event.id).update({ data });
-  } else {
-    await db.collection("capsules").add({ data: { ...data, openedAt: 0, createdAt: Date.now() } });
+    // 封好的胶囊不允许改标题、正文、开启日，连创建者也不行。
+    throw new Error("封好的胶囊不能修改");
   }
+  await db.collection("capsules").add({ data: { ...data, openedAt: 0, createdAt: Date.now() } });
   return session(openid);
 }
 
@@ -1080,12 +1197,37 @@ async function openCapsule(openid, id) {
   if (!doc.openedAt) {
     await db.collection("capsules").doc(id).update({ data: { openedAt: Date.now() } });
   }
-  return { ok: true, content: doc.content || "" };
+  let voiceUrl = "";
+  if (doc.voiceFileID) {
+    try {
+      const urls = await cloud.getTempFileURL({ fileList: [doc.voiceFileID] });
+      voiceUrl = (urls.fileList && urls.fileList[0] && urls.fileList[0].tempFileURL) || "";
+    } catch (error) {
+      voiceUrl = "";
+    }
+  }
+  return { ok: true, content: doc.content || "", voiceFileID: doc.voiceFileID || "", voiceDuration: doc.voiceDuration || 0, voiceUrl };
 }
 
 async function deleteCapsule(openid, id) {
-  await assertOwner("capsules", id, openid);
+  if (!id) {
+    throw new Error("缺少胶囊");
+  }
+  const current = await db.collection("capsules").doc(id).get();
+  const doc = current.data;
+  if (!doc) {
+    throw new Error("找不到这个胶囊");
+  }
+  if (doc.creatorOpenid !== openid) {
+    throw new Error("只能销毁自己封的胶囊");
+  }
+  if ((doc.openAt || "") > todayShanghai()) {
+    throw new Error("还没到期，不能销毁");
+  }
   await db.collection("capsules").doc(id).remove();
+  if (doc.voiceFileID) {
+    await removeCloudFiles([doc.voiceFileID]);
+  }
   return session(openid);
 }
 
@@ -1800,16 +1942,72 @@ async function removeWhere(collection, where, max = 1000) {
   return removed;
 }
 
+/** 云存储单次最多删 50 个，超出的分批。 */
+async function removeCloudFiles(fileIDs) {
+  const list = Array.from(new Set((fileIDs || []).filter(Boolean)));
+  for (let index = 0; index < list.length; index += 50) {
+    try {
+      await cloud.deleteFile({ fileList: list.slice(index, index + 50) });
+    } catch (error) {
+      console.warn("删除云文件失败", error);
+    }
+  }
+  return list.length;
+}
+
+function photoFileIDs(doc) {
+  const versions = (doc && doc.versions) || {};
+  return ["thumb", "preview", "main", "playback", "original", "cover"]
+    .map((key) => versions[key] && versions[key].fileID)
+    .filter(Boolean);
+}
+
+/** 删自己的媒体前先收好云文件，再删记录。 */
+async function removeOwnedMedia(collection, where, pickFiles, max = 1000) {
+  let removed = 0;
+  while (removed < max) {
+    const found = await db.collection(collection).where(where).limit(50).get();
+    if (!found.data.length) {
+      break;
+    }
+    const files = [];
+    found.data.forEach((doc) => pickFiles(doc, files));
+    await removeCloudFiles(files);
+    await Promise.all(found.data.map((item) => db.collection(collection).doc(item._id).remove().catch(() => {})));
+    removed += found.data.length;
+    if (found.data.length < 50) {
+      break;
+    }
+  }
+  return removed;
+}
+
 /** 清空自己的记录和留言。对象关系、昵称和经期设置保留。 */
 async function clearMyData(openid) {
   await ensureUser(openid);
+  await removeOwnedMedia("photos", { creatorOpenid: openid }, (doc, files) => {
+    photoFileIDs(doc).forEach((id) => files.push(id));
+  });
+  await removeWhere("albums", { creatorOpenid: openid });
+  await removeOwnedMedia("trips", { creatorOpenid: openid }, (doc, files) => {
+    if (doc.coverFileID) files.push(doc.coverFileID);
+  });
+  await removeOwnedMedia("footprints", { creatorOpenid: openid }, (doc, files) => {
+    if (doc.coverFileID) files.push(doc.coverFileID);
+    if (doc.voiceFileID) files.push(doc.voiceFileID);
+  });
+  await removeOwnedMedia("voices", { creatorOpenid: openid }, (doc, files) => {
+    if (doc.fileID) files.push(doc.fileID);
+  });
+  await removeOwnedMedia("capsules", { creatorOpenid: openid }, (doc, files) => {
+    if (doc.voiceFileID) files.push(doc.voiceFileID);
+  });
   await removeWhere("periods", { ownerOpenid: openid });
   await removeWhere("anniversaries", { creatorOpenid: openid });
   await removeWhere("birthdays", { creatorOpenid: openid });
   await removeWhere("schedules", { creatorOpenid: openid });
   await removeWhere("wishes", { creatorOpenid: openid });
   await removeWhere("decisions", { creatorOpenid: openid });
-  await removeWhere("capsules", { creatorOpenid: openid });
   await removeWhere("timetables", { ownerOpenid: openid });
   await removeWhere("notes", { fromOpenid: openid });
   await removeWhere("readings", { openid });
@@ -2246,7 +2444,7 @@ const TITLE_RULES = [
   { key: "birthday", test: /生日|寿辰/ },
   { key: "capsule", test: /胶囊/ },
   { key: "note", test: /留言|悄悄话|寄语/ },
-  { key: "anniversary", test: /纪念/ },
+  { key: "anniversary", test: /纪念|周年|相恋|恋爱/ },
   { key: "decision", test: /决定|投票|结果|选择/ },
   { key: "schedule", test: /日程|事项|待办|安排/ },
 ];
@@ -3306,6 +3504,20 @@ const AI_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "search_memories",
+      description: "在相册、足迹、旅程、胶囊、纪念日、愿望和日程里按关键词找回忆。用户问「我们去过哪」「去年生日怎么过的」这类回忆问题时使用。",
+      parameters: {
+        type: "object",
+        properties: {
+          keyword: { type: "string", description: "城市、地点、事件或人，尽量短" },
+        },
+        required: ["keyword"],
+      },
+    },
+  },
 ];
 
 function readScheduleProposal(args) {
@@ -3368,6 +3580,85 @@ function upcomingText(items) {
   return items.map((item) => `${item.date} ${item.kind}：${item.title}`).join("\n");
 }
 
+const MEMORY_SEARCH_FIELDS = {
+  photos: ["caption", "place"],
+  footprints: ["title", "city", "note"],
+  trips: ["title", "note"],
+  capsules: ["title", "content"],
+  schedules: ["title", "note"],
+  wishes: ["title", "note"],
+  anniversaries: ["title", "note"],
+};
+
+function memoryDocText(doc, fields) {
+  return fields
+    .map((field) => {
+      const value = doc[field];
+      if (!value) return "";
+      return typeof value === "string" ? value : JSON.stringify(value);
+    })
+    .join(" ");
+}
+
+async function searchMemories(openid, keyword) {
+  const ctx = await memoryContext(openid);
+  const word = String(keyword || "").trim().slice(0, 20);
+  if (!word) {
+    return "没有给出关键词。";
+  }
+  const hits = [];
+  for (const name of Object.keys(MEMORY_SEARCH_FIELDS)) {
+    try {
+      const res = await db.collection(name).where(mineOrShared(openid, ctx)).limit(100).get();
+      (res.data || []).forEach((doc) => {
+        if (memoryDocText(doc, MEMORY_SEARCH_FIELDS[name]).indexOf(word) >= 0) {
+          hits.push({ name, doc });
+        }
+      });
+    } catch (error) {
+      console.warn("搜索回忆失败", name, error);
+    }
+  }
+  try {
+    const notes = await db
+      .collection("notes")
+      .where(_.or([{ fromOpenid: openid }, { toOpenid: openid }]))
+      .limit(50)
+      .get();
+    (notes.data || []).forEach((doc) => {
+      if (String(doc.text || "").indexOf(word) >= 0) {
+        hits.push({ name: "notes", doc });
+      }
+    });
+  } catch (error) {
+    console.warn("搜索留言失败", error);
+  }
+  if (!hits.length) {
+    return `没有找到和「${word}」有关的记录。`;
+  }
+  return hits
+    .slice(0, 12)
+    .map(({ name, doc }) => {
+      if (name === "photos") {
+        return `${doc.takenAt || doc.monthDay || ""} 照片：${doc.caption || "没有写说明"}`;
+      }
+      if (name === "footprints") {
+        return `${doc.startDate || ""} ${doc.city || ""}${doc.title || ""}：${doc.note || ""}`.trim();
+      }
+      if (name === "trips") {
+        return `旅程 ${doc.title || ""}（${doc.startDate || ""} - ${doc.endDate || ""}）`;
+      }
+      if (name === "capsules") {
+        return `胶囊「${doc.title || ""}」：${String(doc.content || "").slice(0, 40)}`;
+      }
+      if (name === "notes") {
+        return `留言：${String(doc.text || "").slice(0, 40)}`;
+      }
+      return `${name}：${doc.title || ""} ${doc.note || ""}`.trim();
+    })
+    .join("\n");
+}
+
 async function ask(openid, question) {
   const text = String(question || "").trim().slice(0, 200);
   if (!text) {
@@ -3409,7 +3700,7 @@ async function ask(openid, question) {
   const messages = [
     {
       role: "system",
-      content: "你是炎都拾光里的生活助手。综合五行、星座、八字和紫微斗数，用几句温和的中文回答。不要写成医疗建议。不要写出出生年月日、时辰或出生地。用户问最近的安排时调用 query_upcoming；用户明确说要记一件带日期的事时调用 create_schedule，只提出建议，由用户点确认后再保存，不要说已经记好了。",
+      content: "你是炎都拾光里的生活助手。综合五行、星座、八字和紫微斗数，用几句温和的中文回答。不要写成医疗建议。不要写出出生年月日、时辰或出生地。用户问最近的安排时调用 query_upcoming；用户问过去去过哪、某年怎么过的、找某段回忆时调用 search_memories；用户明确说要记一件带日期的事时调用 create_schedule，只提出建议，由用户点确认后再保存，不要说已经记好了。",
     },
     { role: "user", content: `需要记住的信息：\n${memory && memory.text ? memory.text : "无"}\n\n今天的建议是：\n${lines}` },
   ].concat(history, [{ role: "user", content: text }]);
@@ -3454,6 +3745,18 @@ async function ask(openid, question) {
       });
       const follow = (second.choices && second.choices[0] && second.choices[0].message) || {};
       answer = String(follow.content || "").trim() || upcomingText(items);
+    } else if (call.function.name === "search_memories") {
+      const found = await searchMemories(openid, args.keyword);
+      const second = await postJson(url, headers, {
+        model: "deepseek-chat",
+        temperature: 0.7,
+        messages: messages.concat(
+          { role: "assistant", content: message.content || "", tool_calls: message.tool_calls },
+          { role: "tool", tool_call_id: call.id, content: found }
+        ),
+      });
+      const follow = (second.choices && second.choices[0] && second.choices[0].message) || {};
+      answer = String(follow.content || "").trim() || found;
     } else {
       answer = answer || "这次没理解清楚，可以换个说法吗？";
     }
@@ -3465,4 +3768,1600 @@ async function ask(openid, question) {
     data: { openid, date, question: text, answer, createdAt: Date.now() },
   });
   return { ok: true, answer, proposal };
+}
+
+// ───────────────────── 相册 / 足迹 / 年度回顾 / 时间轴 ─────────────────────
+
+const PHOTO_TIERS = ["thumb", "preview", "main", "playback", "original", "cover"];
+const FOOTPRINT_CATEGORIES = ["travel", "date", "home", "pass", "other"];
+
+async function memoryContext(openid) {
+  const user = await ensureUser(openid);
+  const partner = user.chosenOpenid ? await findUser(user.chosenOpenid) : null;
+  return { user, partner, mutual: isMutual(user, partner) };
+}
+
+function memoryPartner(ctx) {
+  return ctx && ctx.mutual && ctx.partner ? ctx.partner.openid : "";
+}
+
+/** 我能看到的范围：自己的全部 + 对方的「双方可见」。 */
+function mineOrShared(openid, ctx) {
+  const partner = memoryPartner(ctx);
+  if (!partner) {
+    return { creatorOpenid: openid };
+  }
+  return _.or([{ creatorOpenid: openid }, { creatorOpenid: partner, visibility: "both" }]);
+}
+
+function canViewDoc(doc, openid, ctx) {
+  if (!doc) {
+    return false;
+  }
+  if (doc.creatorOpenid === openid) {
+    return true;
+  }
+  return doc.visibility === "both" && doc.creatorOpenid === memoryPartner(ctx);
+}
+
+async function tempUrlMap(fileIDs) {
+  const list = Array.from(new Set((fileIDs || []).filter(Boolean))).slice(0, 300);
+  const map = {};
+  for (let start = 0; start < list.length; start += 50) {
+    try {
+      const res = await cloud.getTempFileURL({ fileList: list.slice(start, start + 50) });
+      (res.fileList || []).forEach((item) => {
+        if (item && item.fileID && item.tempFileURL) {
+          map[item.fileID] = item.tempFileURL;
+        }
+      });
+    } catch (error) {
+      console.warn("取临时链接失败", error);
+    }
+  }
+  return map;
+}
+
+function versionFileID(doc, tier) {
+  if (!doc) {
+    return "";
+  }
+  if (doc.versions && doc.versions[tier] && doc.versions[tier].fileID) {
+    return doc.versions[tier].fileID;
+  }
+  if (tier === "main" && doc.fileID) {
+    return doc.fileID;
+  }
+  return "";
+}
+
+function readVersions(value) {
+  const raw = value && typeof value === "object" ? value : {};
+  const color = String(raw.placeholderColor || "");
+  const out = { placeholderColor: /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#E8C9C0" };
+  PHOTO_TIERS.forEach((key) => {
+    const entry = raw[key];
+    if (!entry || !entry.fileID) {
+      return;
+    }
+    out[key] = {
+      fileID: String(entry.fileID).slice(0, 300),
+      width: clampNumber(entry.width, 0, 100000, 0),
+      height: clampNumber(entry.height, 0, 100000, 0),
+      size: clampNumber(entry.size, 0, 4 * 1024 * 1024 * 1024, 0),
+    };
+  });
+  return out;
+}
+
+function readPlace(value) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const name = String(value.name || "").trim().slice(0, 40);
+  const city = String(value.city || "").trim().slice(0, 40);
+  if (!name && !city) {
+    return null;
+  }
+  const latitude = Number(value.latitude);
+  const longitude = Number(value.longitude);
+  return {
+    name,
+    city,
+    province: String(value.province || "").trim().slice(0, 40),
+    country: String(value.country || "").trim().slice(0, 40),
+    latitude: Number.isFinite(latitude) ? latitude : 0,
+    longitude: Number.isFinite(longitude) ? longitude : 0,
+  };
+}
+
+function readAlbumIds(value, legacy) {
+  const list = Array.isArray(value) ? value : [];
+  const out = [];
+  list.concat(legacy ? [legacy] : []).forEach((id) => {
+    const text = String(id || "").trim().slice(0, 60);
+    if (text && out.indexOf(text) < 0) {
+      out.push(text);
+    }
+  });
+  return out.slice(0, 10);
+}
+
+function photoAlbumIds(doc) {
+  return readAlbumIds(doc && doc.albumIds, doc && doc.albumId);
+}
+
+function photoView(doc, openid, ctx, urls) {
+  const thumb = versionFileID(doc, "thumb");
+  const creator = doc.creatorOpenid === openid ? (ctx.user.nickName || "我") : (ctx.partner && ctx.partner.nickName) || "TA";
+  return {
+    id: doc._id,
+    kind: doc.kind || "image",
+    digest: doc.digest || "",
+    isOriginal: !!doc.isOriginal,
+    takenAt: doc.takenAt || "",
+    monthDay: doc.monthDay || "",
+    year: doc.year || 0,
+    caption: doc.caption || "",
+    place: doc.place || null,
+    city: doc.city || (doc.place && (doc.place.city || doc.place.name)) || "",
+    albumIds: photoAlbumIds(doc),
+    visibility: doc.visibility || "both",
+    duration: doc.duration || 0,
+    width: doc.width || 0,
+    height: doc.height || 0,
+    size: doc.size || 0,
+    placeholderColor: (doc.versions && doc.versions.placeholderColor) || "#E8C9C0",
+    thumbUrl: urls[thumb] || "",
+    hasPreview: !!versionFileID(doc, "preview"),
+    hasOriginal: !!versionFileID(doc, "original"),
+    hasPlayback: !!versionFileID(doc, "playback"),
+    mine: doc.creatorOpenid === openid,
+    creator,
+    likeCount: (doc.likes || []).length,
+    liked: (doc.likes || []).indexOf(openid) >= 0,
+    commentCount: (doc.comments || []).length,
+  };
+}
+
+async function memorySummary(openid) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const [photoCount, albumCount, capsuleCount, tripCount, footprintRes, latestRes, firstRes] = await Promise.all([
+    db.collection("photos").where(scope).count(),
+    db.collection("albums").where(scope).count(),
+    db.collection("capsules").where(scope).count(),
+    db.collection("trips").where(scope).count(),
+    db.collection("footprints").where(scope).limit(500).get(),
+    db.collection("photos").where(scope).orderBy("takenAt", "desc").limit(1).get(),
+    db.collection("photos").where(scope).orderBy("takenAt", "asc").limit(1).get(),
+  ]);
+  const cities = new Set();
+  footprintRes.data.forEach((item) => {
+    if (item.cityId || item.city) {
+      cities.add(item.cityId || item.city);
+    }
+  });
+  const latest = latestRes.data[0] || null;
+  const urls = latest ? await tempUrlMap([versionFileID(latest, "thumb")]) : {};
+  return {
+    ok: true,
+    photoCount: photoCount.total || 0,
+    albumCount: albumCount.total || 0,
+    capsuleCount: capsuleCount.total || 0,
+    tripCount: tripCount.total || 0,
+    cityCount: cities.size,
+    togetherSince: ctx.user.togetherSince || "",
+    latestPhoto: latest ? photoView(latest, openid, ctx, urls) : null,
+    firstDate: (firstRes.data[0] && firstRes.data[0].takenAt) || "",
+    reviewYear: Number(todayShanghai().slice(0, 4)),
+  };
+}
+
+async function albumSummary(openid) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const [photoRes, albumCount] = await Promise.all([
+    db.collection("photos").where(scope).orderBy("takenAt", "desc").limit(500).get(),
+    db.collection("albums").where(scope).count(),
+  ]);
+  const photos = photoRes.data;
+  const cities = new Set();
+  let bytes = 0;
+  let originalBytes = 0;
+  photos.forEach((item) => {
+    if (item.place && (item.place.city || item.place.name)) {
+      cities.add(item.place.city || item.place.name);
+    }
+    bytes += item.size || 0;
+    if (item.versions && item.versions.original) {
+      originalBytes += item.versions.original.size || 0;
+    }
+  });
+  const ordered = photos.slice().sort((left, right) => (left.takenAt < right.takenAt ? 1 : left.takenAt > right.takenAt ? -1 : (right.createdAt || 0) - (left.createdAt || 0)));
+  const firstDate = ordered.length ? ordered[ordered.length - 1].takenAt : "";
+  const latest = ordered[0] || null;
+  const urls = latest ? await tempUrlMap([versionFileID(latest, "thumb")]) : {};
+  return {
+    ok: true,
+    count: photos.length,
+    albumCount: albumCount.total || 0,
+    cityCount: cities.size,
+    firstDate,
+    bytes,
+    originalBytes,
+    cover: latest ? photoView(latest, openid, ctx, urls) : null,
+  };
+}
+
+async function listPhotos(openid, event) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const limit = clampNumber(event.limit, 1, 50, 30);
+  const conditions = [scope];
+  const albumId = String(event.albumId || "");
+  if (albumId) {
+    conditions.push(_.or([{ albumIds: albumId }, { albumId }]));
+  }
+  const year = clampNumber(event.year, 0, 2100, 0);
+  if (year) {
+    conditions.push({ year });
+  }
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(event.date || "")) ? String(event.date) : "";
+  const month = /^\d{4}-\d{2}$/.test(String(event.month || "")) ? String(event.month) : "";
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(event.startDate || "")) ? String(event.startDate) : "";
+  const endDate = /^\d{4}-\d{2}-\d{2}$/.test(String(event.endDate || "")) ? String(event.endDate) : "";
+  if (date) {
+    conditions.push({ takenAt: date });
+  } else if (month) {
+    conditions.push({ takenAt: _.gte(`${month}-01`).and(_.lte(`${month}-31`)) });
+  } else if (startDate && endDate) {
+    conditions.push({ takenAt: _.gte(startDate).and(_.lte(endDate)) });
+  }
+  const city = String(event.city || "").trim().slice(0, 40);
+  if (city) {
+    conditions.push(_.or([{ city }, { "place.city": city }]));
+  }
+  const cursor = event.cursor && typeof event.cursor === "object" ? event.cursor : null;
+  if (cursor && cursor.takenAt && cursor.createdAt) {
+    conditions.push(
+      _.or([
+        { takenAt: _.lt(cursor.takenAt) },
+        { takenAt: cursor.takenAt, createdAt: _.lt(Number(cursor.createdAt) || 0) },
+      ])
+    );
+  }
+  const where = conditions.length === 1 ? conditions[0] : _.and(conditions);
+  const res = await db
+    .collection("photos")
+    .where(where)
+    .orderBy("takenAt", "desc")
+    .orderBy("createdAt", "desc")
+    .limit(limit + 1)
+    .get();
+  const docs = res.data.slice(0, limit);
+  const urls = await tempUrlMap(docs.map((doc) => versionFileID(doc, "thumb")));
+  const items = docs.map((doc) => photoView(doc, openid, ctx, urls));
+  const last = docs[docs.length - 1];
+  return {
+    ok: true,
+    items,
+    nextCursor: res.data.length > limit && last ? { takenAt: last.takenAt, createdAt: last.createdAt } : null,
+  };
+}
+
+async function savePhoto(openid, event) {
+  const ctx = await memoryContext(openid);
+  const kind = event.kind === "video" ? "video" : "image";
+  const digest = String(event.digest || "").trim().slice(0, 80);
+  if (!digest) {
+    throw new Error("缺少文件摘要，请重试");
+  }
+  const versions = readVersions(event.versions);
+  if (!versions.thumb && !(kind === "video" && versions.playback)) {
+    throw new Error("缩略图还没上传好");
+  }
+  const duplicate = await db.collection("photos").where({ creatorOpenid: openid, digest }).limit(1).get();
+  if (duplicate.data.length) {
+    const urls = await tempUrlMap([versionFileID(duplicate.data[0], "thumb")]);
+    return { ok: true, duplicate: true, item: photoView(duplicate.data[0], openid, ctx, urls) };
+  }
+  const takenAt = event.takenAt && /^\d{4}-\d{2}-\d{2}$/.test(event.takenAt) ? event.takenAt : todayShanghai();
+  const albumIds = readAlbumIds(event.albumIds, event.albumId);
+  for (const albumId of albumIds) {
+    const album = await db.collection("albums").doc(albumId).get();
+    if (!album.data || !canViewDoc(album.data, openid, ctx)) {
+      throw new Error("这个相册现在用不了");
+    }
+  }
+  const place = readPlace(event.place);
+  const data = {
+    creatorOpenid: openid,
+    albumId: albumIds[0] || "",
+    albumIds,
+    kind,
+    digest,
+    isOriginal: event.isOriginal === true,
+    versions,
+    width: clampNumber(event.width, 0, 100000, 0),
+    height: clampNumber(event.height, 0, 100000, 0),
+    duration: clampNumber(event.duration, 0, 24 * 60 * 60, 0),
+    size: clampNumber(event.size, 0, 4 * 1024 * 1024 * 1024, 0),
+    takenAt,
+    monthDay: takenAt.slice(5),
+    year: Number(takenAt.slice(0, 4)),
+    caption: String(event.caption || "").trim().slice(0, 200),
+    place,
+    city: (place && (place.city || place.name)) || "",
+    visibility: readVisibility(event.visibility),
+    likes: [],
+    comments: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  const added = await db.collection("photos").add({ data });
+  const urls = await tempUrlMap([versionFileID(data, "thumb")]);
+  return { ok: true, item: photoView({ ...data, _id: added._id }, openid, ctx, urls) };
+}
+
+async function photoDetail(openid, event) {
+  const ctx = await memoryContext(openid);
+  const id = String(event.id || "");
+  if (!id) {
+    throw new Error("缺少照片");
+  }
+  const res = await db.collection("photos").doc(id).get();
+  const doc = res.data;
+  if (!canViewDoc(doc, openid, ctx)) {
+    throw new Error("这张照片现在看不了");
+  }
+  const tier = ["thumb", "preview", "main", "playback", "original"].indexOf(event.tier) >= 0 ? event.tier : "preview";
+  const wanted = versionFileID(doc, tier) || versionFileID(doc, "preview") || versionFileID(doc, "main") || versionFileID(doc, "thumb");
+  const urls = await tempUrlMap([wanted]);
+  const linked = { schedules: [], anniversaries: [], footprints: [], albums: [], wish: null, trip: null };
+  const scope = mineOrShared(openid, ctx);
+  const albumIds = photoAlbumIds(doc);
+  if (albumIds.length) {
+    const albumDocs = await Promise.all(
+      albumIds.map((albumId) => db.collection("albums").doc(albumId).get().catch(() => null))
+    );
+    linked.albums = albumDocs
+      .map((entry) => entry && entry.data)
+      .filter((album) => album && canViewDoc(album, openid, ctx))
+      .map((album) => ({ id: album._id, title: album.title || "" }));
+  }
+  const wishRes = await db.collection("wishes").where(_.and([scope, { completionPhotoId: id }])).limit(1).get();
+  if (wishRes.data[0]) {
+    linked.wish = { id: wishRes.data[0]._id, title: wishRes.data[0].title || "一个心愿" };
+  }
+  if (doc.takenAt) {
+    const mm = Number(doc.takenAt.slice(5, 7));
+    const dd = Number(doc.takenAt.slice(8, 10));
+    const [schedules, anniversaries, footprints, trips] = await Promise.all([
+      db.collection("schedules").where(_.and([scope, { date: doc.takenAt }])).limit(10).get(),
+      db.collection("anniversaries").where(_.and([scope, { month: mm, day: dd }])).limit(10).get(),
+      db.collection("footprints").where(_.and([scope, { startDate: _.lte(doc.takenAt), endDate: _.gte(doc.takenAt) }])).limit(5).get(),
+      db.collection("trips").where(_.and([scope, { startDate: _.lte(doc.takenAt), endDate: _.gte(doc.takenAt) }])).limit(1).get(),
+    ]);
+    linked.schedules = schedules.data.map((item) => ({ id: item._id, title: item.title }));
+    linked.anniversaries = anniversaries.data.map((item) => ({ id: item._id, title: item.title }));
+    linked.footprints = footprints.data.map((item) => ({ id: item._id, title: item.title, city: item.city }));
+    if (trips.data[0]) {
+      linked.trip = { id: trips.data[0]._id, title: trips.data[0].title || "一次旅程" };
+    }
+  }
+  return {
+    ok: true,
+    item: photoView(doc, openid, ctx, urls),
+    tier,
+    url: urls[wanted] || "",
+    comments: doc.comments || [],
+    likes: (doc.likes || []).map((value) => (value === openid ? "我" : (ctx.partner && ctx.partner.nickName) || "TA")),
+    linked,
+  };
+}
+
+async function savePhotoMeta(openid, event) {
+  const ctx = await memoryContext(openid);
+  const id = String(event.id || "");
+  const res = await db.collection("photos").doc(id).get();
+  const doc = res.data;
+  if (!doc) {
+    throw new Error("找不到这张照片");
+  }
+  if (doc.creatorOpenid !== openid) {
+    throw new Error("只能改自己上传的照片");
+  }
+  const patch = { updatedAt: Date.now() };
+  if (event.caption !== undefined) {
+    patch.caption = String(event.caption || "").trim().slice(0, 200);
+  }
+  if (event.visibility !== undefined) {
+    patch.visibility = readVisibility(event.visibility);
+  }
+  if (event.place !== undefined) {
+    patch.place = readPlace(event.place);
+  }
+  if (event.albumIds !== undefined || event.albumId !== undefined) {
+    const albumIds = readAlbumIds(event.albumIds, event.albumId);
+    for (const albumId of albumIds) {
+      const album = await db.collection("albums").doc(albumId).get();
+      if (!album.data || !canViewDoc(album.data, openid, ctx)) {
+        throw new Error("这个相册现在用不了");
+      }
+    }
+    patch.albumIds = albumIds;
+    patch.albumId = albumIds[0] || "";
+  }
+  await db.collection("photos").doc(id).update({ data: patch });
+  return { ok: true };
+}
+
+async function deletePhotos(openid, event) {
+  const ids = Array.isArray(event.ids) ? event.ids.slice(0, 50).map(String) : [];
+  let deleted = 0;
+  let skipped = 0;
+  for (const id of ids) {
+    try {
+      const res = await db.collection("photos").doc(id).get();
+      const doc = res.data;
+      if (!doc || doc.creatorOpenid !== openid) {
+        skipped += 1;
+        continue;
+      }
+      await removeCloudFiles(photoFileIDs(doc));
+      await db.collection("photos").doc(id).remove();
+      deleted += 1;
+    } catch (error) {
+      skipped += 1;
+    }
+  }
+  return { ok: true, deleted, skipped };
+}
+
+async function listAlbums(openid) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const [albumRes, photoRes] = await Promise.all([
+    db.collection("albums").where(scope).orderBy("updatedAt", "desc").limit(50).get(),
+    db.collection("photos").where(scope).limit(500).get(),
+  ]);
+  const counts = new Map();
+  const covers = new Map();
+  photoRes.data.forEach((item) => {
+    photoAlbumIds(item).forEach((albumId) => {
+      counts.set(albumId, (counts.get(albumId) || 0) + 1);
+      if (!covers.has(albumId)) {
+        covers.set(albumId, item);
+      }
+    });
+  });
+  const fileList = [];
+  albumRes.data.forEach((item) => {
+    if (item.coverFileID) {
+      fileList.push(item.coverFileID);
+      return;
+    }
+    const fallback = covers.get(item._id);
+    if (fallback) {
+      fileList.push(versionFileID(fallback, "thumb"));
+    }
+  });
+  const urls = await tempUrlMap(fileList);
+  return {
+    ok: true,
+    items: albumRes.data.map((item) => {
+      const fallback = covers.get(item._id);
+      const coverFileID = item.coverFileID || (fallback ? versionFileID(fallback, "thumb") : "");
+      return {
+        id: item._id,
+        title: item.title || "",
+        count: counts.get(item._id) || 0,
+        coverUrl: urls[coverFileID] || "",
+        mine: item.creatorOpenid === openid,
+        visibility: item.visibility || "both",
+        updatedAt: item.updatedAt || 0,
+      };
+    }),
+  };
+}
+
+async function saveAlbum(openid, event) {
+  const title = String(event.title || "").trim().slice(0, 30);
+  if (!title) {
+    throw new Error("先给相册起个名字");
+  }
+  const data = {
+    creatorOpenid: openid,
+    title,
+    coverFileID: String(event.coverFileID || "").slice(0, 300),
+    visibility: readVisibility(event.visibility),
+    updatedAt: Date.now(),
+  };
+  if (event.coverPhotoId) {
+    const ctx = await memoryContext(openid);
+    const photo = await db.collection("photos").doc(String(event.coverPhotoId)).get();
+    if (!photo.data || !canViewDoc(photo.data, openid, ctx)) {
+      throw new Error("这张照片现在用不了");
+    }
+    data.coverFileID = versionFileID(photo.data, "thumb");
+  }
+  if (event.id) {
+    const res = await db.collection("albums").doc(String(event.id)).get();
+    if (!res.data || res.data.creatorOpenid !== openid) {
+      throw new Error("只能改自己建的相册");
+    }
+    const patch = {
+      ...data,
+      coverFileID: event.coverPhotoId || event.coverFileID !== undefined ? data.coverFileID : (res.data.coverFileID || ""),
+      visibility: event.visibility !== undefined ? data.visibility : (res.data.visibility || "both"),
+    };
+    await db.collection("albums").doc(String(event.id)).update({ data: patch });
+    return { ok: true, id: String(event.id) };
+  }
+  const added = await db.collection("albums").add({ data: { ...data, createdAt: Date.now() } });
+  return { ok: true, id: added._id };
+}
+
+async function deleteAlbum(openid, event) {
+  const id = String(event.id || "");
+  const res = await db.collection("albums").doc(id).get();
+  if (!res.data || res.data.creatorOpenid !== openid) {
+    throw new Error("只能删自己建的相册");
+  }
+  await db.collection("albums").doc(id).remove();
+  const photos = await db.collection("photos").where(_.or([{ albumIds: id }, { albumId: id }])).limit(500).get();
+  await Promise.all(
+    photos.data.map((item) => {
+      const albumIds = photoAlbumIds(item).filter((value) => value !== id);
+      return db
+        .collection("photos")
+        .doc(item._id)
+        .update({ data: { albumIds, albumId: albumIds[0] || "", updatedAt: Date.now() } })
+        .catch(() => {});
+    })
+  );
+  return { ok: true };
+}
+
+async function likePhoto(openid, event) {
+  const ctx = await memoryContext(openid);
+  const id = String(event.id || "");
+  const res = await db.collection("photos").doc(id).get();
+  const doc = res.data;
+  if (!canViewDoc(doc, openid, ctx)) {
+    throw new Error("这张照片现在看不了");
+  }
+  const likes = Array.isArray(doc.likes) ? doc.likes.slice() : [];
+  const index = likes.indexOf(openid);
+  if (index >= 0) {
+    likes.splice(index, 1);
+  } else {
+    likes.push(openid);
+  }
+  await db.collection("photos").doc(id).update({ data: { likes: likes.slice(0, 2), updatedAt: Date.now() } });
+  return { ok: true, liked: index < 0, likeCount: Math.min(2, likes.length) };
+}
+
+async function commentPhoto(openid, event) {
+  const ctx = await memoryContext(openid);
+  const id = String(event.id || "");
+  const text = String(event.text || "").trim().slice(0, 100);
+  if (!text) {
+    throw new Error("先写一句");
+  }
+  const res = await db.collection("photos").doc(id).get();
+  const doc = res.data;
+  if (!canViewDoc(doc, openid, ctx)) {
+    throw new Error("这张照片现在看不了");
+  }
+  const comments = Array.isArray(doc.comments) ? doc.comments.slice(-49) : [];
+  if ((doc.comments || []).length >= 50) {
+    throw new Error("这张照片的评论到上限了");
+  }
+  const name = openid === ctx.user.openid ? (ctx.user.nickName || "我") : (ctx.partner && ctx.partner.nickName) || "TA";
+  comments.push({ openid, name, text, at: Date.now() });
+  await db.collection("photos").doc(id).update({ data: { comments, updatedAt: Date.now() } });
+  return { ok: true, comments };
+}
+
+async function memoriesToday(openid) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const today = todayShanghai();
+  const monthDay = today.slice(5);
+  const year = Number(today.slice(0, 4));
+  const res = await db.collection("photos")
+    .where(_.and([scope, { monthDay, year: _.lt(year) }]))
+    .orderBy("takenAt", "desc")
+    .limit(12)
+    .get();
+  const urls = await tempUrlMap(res.data.map((doc) => versionFileID(doc, "thumb")));
+  return { ok: true, monthDay, items: res.data.map((doc) => photoView(doc, openid, ctx, urls)) };
+}
+
+function readCoordinates(event) {
+  const latitude = Number(event.latitude);
+  const longitude = Number(event.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error("没有拿到位置");
+  }
+  return { latitude, longitude };
+}
+
+async function searchPlace(event) {
+  const keyword = String(event.keyword || "").trim().slice(0, 40);
+  if (!keyword) {
+    throw new Error("先输入城市名");
+  }
+  const config = qweatherConfig();
+  if (!config.host || !config.kid || !config.sub || !config.iss) {
+    throw new Error("还没有配置天气编号");
+  }
+  const data = await qweatherGet(config, "/geo/v2/city/lookup", { location: keyword, number: "10" });
+  const items = (data.location || []).map((item) => ({
+    cityId: String(item.id || ""),
+    name: String(item.name || ""),
+    province: String(item.adm1 || ""),
+    city: String(item.adm2 || item.name || ""),
+    country: String(item.country || ""),
+    latitude: Number(item.lat),
+    longitude: Number(item.lon),
+  }));
+  return { ok: true, items };
+}
+
+async function reversePlace(event) {
+  const { latitude, longitude } = readCoordinates(event);
+  const config = qweatherConfig();
+  if (!config.host || !config.kid || !config.sub || !config.iss) {
+    throw new Error("还没有配置天气编号");
+  }
+  const point = `${Number(longitude).toFixed(2)},${Number(latitude).toFixed(2)}`;
+  const data = await qweatherGet(config, "/geo/v2/city/lookup", { location: point, number: "1" });
+  const item = (data.location || [])[0] || {};
+  return {
+    ok: true,
+    place: {
+      cityId: String(item.id || ""),
+      name: String(item.name || "当前位置"),
+      province: String(item.adm1 || ""),
+      city: String(item.adm2 || item.name || ""),
+      country: String(item.country || ""),
+      latitude,
+      longitude,
+    },
+  };
+}
+
+function dayDiff(start, end) {
+  const left = new Date(`${start}T00:00:00+08:00`).getTime();
+  const right = new Date(`${end}T00:00:00+08:00`).getTime();
+  if (!Number.isFinite(left) || !Number.isFinite(right)) {
+    return 1;
+  }
+  return Math.max(1, Math.round((right - left) / 86400000) + 1);
+}
+
+function footprintView(doc, openid, urls) {
+  const coverFileID = doc.coverFileID || "";
+  return {
+    id: doc._id,
+    tripId: doc.tripId || "",
+    title: doc.title || "",
+    city: doc.city || "",
+    cityId: doc.cityId || "",
+    province: doc.province || "",
+    country: doc.country || "",
+    latitude: doc.latitude || 0,
+    longitude: doc.longitude || 0,
+    address: doc.address || "",
+    startDate: doc.startDate || "",
+    endDate: doc.endDate || doc.startDate || "",
+    days: dayDiff(doc.startDate || todayShanghai(), doc.endDate || doc.startDate || todayShanghai()),
+    category: doc.category || "travel",
+    note: doc.note || "",
+    photoIds: Array.isArray(doc.photoIds) ? doc.photoIds : [],
+    voiceFileID: doc.voiceFileID || "",
+    visibility: doc.visibility || "both",
+    mine: doc.creatorOpenid === openid,
+    coverUrl: urls[coverFileID] || "",
+  };
+}
+
+async function listFootprints(openid, event) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const conditions = [scope];
+  const year = clampNumber(event.year, 0, 2100, 0);
+  if (year) {
+    conditions.push({ startDate: _.gte(`${year}-01-01`).and(_.lte(`${year}-12-31`)) });
+  }
+  const category = String(event.category || "");
+  if (FOOTPRINT_CATEGORIES.indexOf(category) >= 0) {
+    conditions.push({ category });
+  }
+  const tripId = String(event.tripId || "");
+  if (tripId) {
+    conditions.push({ tripId });
+  }
+  const limit = clampNumber(event.limit, 1, 100, 50);
+  const where = conditions.length === 1 ? conditions[0] : _.and(conditions);
+  const res = await db.collection("footprints").where(where).orderBy("startDate", "desc").limit(limit).get();
+  const urls = await tempUrlMap(res.data.map((doc) => doc.coverFileID));
+  return { ok: true, items: res.data.map((doc) => footprintView(doc, openid, urls)) };
+}
+
+async function saveFootprint(openid, event) {
+  const ctx = await memoryContext(openid);
+  const city = String(event.city || "").trim().slice(0, 40);
+  const title = String(event.title || "").trim().slice(0, 40) || city;
+  if (!title) {
+    throw new Error("先写个地方名");
+  }
+  const startDate = event.startDate && /^\d{4}-\d{2}-\d{2}$/.test(event.startDate) ? event.startDate : todayShanghai();
+  const endDate = event.endDate && /^\d{4}-\d{2}-\d{2}$/.test(event.endDate) ? event.endDate : startDate;
+  if (endDate < startDate) {
+    throw new Error("结束日不能早于开始日");
+  }
+  const tripId = String(event.tripId || "");
+  if (tripId) {
+    const trip = await db.collection("trips").doc(tripId).get();
+    if (!trip.data || !canViewDoc(trip.data, openid, ctx)) {
+      throw new Error("这次旅程现在用不了");
+    }
+  }
+  const latitude = Number(event.latitude);
+  const longitude = Number(event.longitude);
+  const category = FOOTPRINT_CATEGORIES.indexOf(event.category) >= 0 ? event.category : "travel";
+  const photoIds = Array.isArray(event.photoIds) ? event.photoIds.slice(0, 9).map(String) : [];
+  const data = {
+    creatorOpenid: openid,
+    tripId,
+    title,
+    city,
+    cityId: String(event.cityId || "").slice(0, 40),
+    province: String(event.province || "").slice(0, 40),
+    country: String(event.country || "").slice(0, 40),
+    latitude: Number.isFinite(latitude) ? latitude : 0,
+    longitude: Number.isFinite(longitude) ? longitude : 0,
+    address: String(event.address || "").trim().slice(0, 120),
+    startDate,
+    endDate,
+    category,
+    note: String(event.note || "").trim().slice(0, 200),
+    photoIds,
+    coverFileID: String(event.coverFileID || "").slice(0, 300),
+    voiceFileID: String(event.voiceFileID || "").slice(0, 300),
+    visibility: readVisibility(event.visibility),
+    updatedAt: Date.now(),
+  };
+  if (event.id) {
+    const res = await db.collection("footprints").doc(String(event.id)).get();
+    if (!res.data || res.data.creatorOpenid !== openid) {
+      throw new Error("只能改自己记的足迹");
+    }
+    await db.collection("footprints").doc(String(event.id)).update({ data });
+    return { ok: true, id: String(event.id) };
+  }
+  const added = await db.collection("footprints").add({ data: { ...data, createdAt: Date.now() } });
+  return { ok: true, id: added._id };
+}
+
+async function deleteFootprint(openid, event) {
+  const id = String(event.id || "");
+  const res = await db.collection("footprints").doc(id).get();
+  const doc = res.data;
+  if (!doc || doc.creatorOpenid !== openid) {
+    throw new Error("只能删自己记的足迹");
+  }
+  await removeCloudFiles([doc.coverFileID, doc.voiceFileID].filter(Boolean));
+  await db.collection("footprints").doc(id).remove();
+  return { ok: true };
+}
+
+async function footprintSummary(openid) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const [footRes, tripRes] = await Promise.all([
+    db.collection("footprints").where(scope).orderBy("startDate", "desc").limit(500).get(),
+    db.collection("trips").where(scope).orderBy("startDate", "desc").limit(100).get(),
+  ]);
+  const cities = new Map();
+  const provinces = new Set();
+  const years = new Set();
+  let dayCount = 0;
+  footRes.data.forEach((item) => {
+    const key = item.cityId || item.city || item.title;
+    if (key) {
+      const current = cities.get(key) || { city: item.city || item.title, province: item.province || "", count: 0, firstDate: item.startDate, lastDate: item.startDate };
+      current.count += 1;
+      if (item.startDate < current.firstDate) current.firstDate = item.startDate;
+      if (item.startDate > current.lastDate) current.lastDate = item.startDate;
+      cities.set(key, current);
+    }
+    if (item.province) provinces.add(item.province);
+    if (item.startDate) years.add(item.startDate.slice(0, 4));
+    if (!item.tripId) dayCount += dayDiff(item.startDate, item.endDate);
+  });
+  const tripDays = tripRes.data.reduce((sum, item) => sum + dayDiff(item.startDate, item.endDate), 0);
+  const coverFiles = tripRes.data.map((item) => item.coverFileID).filter(Boolean);
+  footRes.data.forEach((item) => {
+    if (item.tripId && item.coverFileID) coverFiles.push(item.coverFileID);
+  });
+  const urls = await tempUrlMap(coverFiles);
+  const firstCoverByTrip = new Map();
+  footRes.data.forEach((item) => {
+    if (item.tripId && item.coverFileID && !firstCoverByTrip.has(item.tripId)) {
+      firstCoverByTrip.set(item.tripId, item.coverFileID);
+    }
+  });
+  return {
+    ok: true,
+    cityCount: cities.size,
+    provinceCount: provinces.size,
+    tripCount: tripRes.data.length,
+    footprintCount: footRes.data.length,
+    dayCount: dayCount + tripDays,
+    years: Array.from(years).sort().reverse(),
+    cities: Array.from(cities.values()).sort((left, right) => (left.firstDate < right.firstDate ? 1 : -1)),
+    trips: tripRes.data.map((item) => ({
+      id: item._id,
+      title: item.title || "",
+      startDate: item.startDate || "",
+      endDate: item.endDate || item.startDate || "",
+      days: dayDiff(item.startDate, item.endDate),
+      coverUrl: urls[item.coverFileID || firstCoverByTrip.get(item._id) || ""] || "",
+      mine: item.creatorOpenid === openid,
+    })),
+  };
+}
+
+async function listTrips(openid) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const [tripRes, footRes] = await Promise.all([
+    db.collection("trips").where(scope).orderBy("startDate", "desc").limit(100).get(),
+    db.collection("footprints").where(scope).limit(500).get(),
+  ]);
+  const stats = new Map();
+  footRes.data.forEach((item) => {
+    if (!item.tripId) return;
+    const current = stats.get(item.tripId) || { count: 0, cities: new Set() };
+    current.count += 1;
+    if (item.city || item.title) current.cities.add(item.city || item.title);
+    stats.set(item.tripId, current);
+  });
+  const urls = await tempUrlMap(tripRes.data.map((item) => item.coverFileID));
+  return {
+    ok: true,
+    items: tripRes.data.map((item) => {
+      const current = stats.get(item._id) || { count: 0, cities: new Set() };
+      return {
+        id: item._id,
+        title: item.title || "",
+        startDate: item.startDate || "",
+        endDate: item.endDate || item.startDate || "",
+        days: dayDiff(item.startDate, item.endDate),
+        coverUrl: urls[item.coverFileID] || "",
+        footprintCount: current.count,
+        cityCount: current.cities.size,
+        mine: item.creatorOpenid === openid,
+        visibility: item.visibility || "both",
+      };
+    }),
+  };
+}
+
+async function saveTrip(openid, event) {
+  const title = String(event.title || "").trim().slice(0, 40);
+  if (!title) {
+    throw new Error("先给这次旅程起个名字");
+  }
+  const startDate = event.startDate && /^\d{4}-\d{2}-\d{2}$/.test(event.startDate) ? event.startDate : todayShanghai();
+  const endDate = event.endDate && /^\d{4}-\d{2}-\d{2}$/.test(event.endDate) ? event.endDate : startDate;
+  if (endDate < startDate) {
+    throw new Error("结束日不能早于开始日");
+  }
+  const data = {
+    creatorOpenid: openid,
+    title,
+    startDate,
+    endDate,
+    coverFileID: String(event.coverFileID || "").slice(0, 300),
+    visibility: readVisibility(event.visibility),
+    updatedAt: Date.now(),
+  };
+  if (event.id) {
+    const res = await db.collection("trips").doc(String(event.id)).get();
+    if (!res.data || res.data.creatorOpenid !== openid) {
+      throw new Error("只能改自己建的旅程");
+    }
+    const patch = {
+      ...data,
+      coverFileID: event.coverFileID !== undefined ? data.coverFileID : (res.data.coverFileID || ""),
+      visibility: event.visibility !== undefined ? data.visibility : (res.data.visibility || "both"),
+    };
+    await db.collection("trips").doc(String(event.id)).update({ data: patch });
+    return { ok: true, id: String(event.id) };
+  }
+  const added = await db.collection("trips").add({ data: { ...data, createdAt: Date.now() } });
+  return { ok: true, id: added._id };
+}
+
+async function deleteTrip(openid, event) {
+  const id = String(event.id || "");
+  const res = await db.collection("trips").doc(id).get();
+  if (!res.data || res.data.creatorOpenid !== openid) {
+    throw new Error("只能删自己建的旅程");
+  }
+  await db.collection("trips").doc(id).remove();
+  const footRes = await db.collection("footprints").where({ creatorOpenid: openid, tripId: id }).limit(500).get();
+  await Promise.all(footRes.data.map((item) => db.collection("footprints").doc(item._id).update({ data: { tripId: "" } }).catch(() => {})));
+  return { ok: true };
+}
+
+async function saveVoice(openid, event) {
+  const ctx = await memoryContext(openid);
+  const targetType = ["capsule", "note", "photo", "footprint"].indexOf(event.targetType) >= 0 ? event.targetType : "";
+  const targetId = String(event.targetId || "");
+  const fileID = String(event.fileID || "").slice(0, 300);
+  const duration = clampNumber(event.duration, 0, 600, 0);
+  if (!targetType || !targetId || !fileID) {
+    throw new Error("录音还没准备好");
+  }
+  const collection = targetType === "capsule" ? "capsules" : targetType === "note" ? "notes" : targetType === "photo" ? "photos" : "footprints";
+  const res = await db.collection(collection).doc(targetId).get();
+  const doc = res.data;
+  if (!doc) {
+    throw new Error("找不到要挂语音的内容");
+  }
+  if (targetType === "note") {
+    if (doc.fromOpenid !== openid && doc.toOpenid !== openid) {
+      throw new Error("不能给这条留言加语音");
+    }
+  } else if (doc.creatorOpenid !== openid) {
+    throw new Error("只能给自己的内容加语音");
+  }
+  const added = await db.collection("voices").add({
+    data: { creatorOpenid: openid, targetType, targetId, fileID, duration, createdAt: Date.now() },
+  });
+  await db.collection(collection).doc(targetId).update({ data: { voiceFileID: fileID, voiceDuration: duration, updatedAt: Date.now() } });
+  return { ok: true, id: added._id, fileID, duration };
+}
+
+async function deleteVoice(openid, event) {
+  const id = String(event.id || "");
+  const res = await db.collection("voices").doc(id).get();
+  const doc = res.data;
+  if (!doc || doc.creatorOpenid !== openid) {
+    throw new Error("只能删自己的语音");
+  }
+  await removeCloudFiles([doc.fileID]);
+  await db.collection("voices").doc(id).remove();
+  const collection = doc.targetType === "capsule" ? "capsules" : doc.targetType === "note" ? "notes" : doc.targetType === "photo" ? "photos" : "footprints";
+  try {
+    const target = await db.collection(collection).doc(doc.targetId).get();
+    if (target.data && target.data.voiceFileID === doc.fileID) {
+      await db.collection(collection).doc(doc.targetId).update({ data: { voiceFileID: "", voiceDuration: 0 } });
+    }
+  } catch (error) {
+    // 目标可能已经删了，忽略
+  }
+  return { ok: true };
+}
+
+async function voiceDetail(openid, event) {
+  const ctx = await memoryContext(openid);
+  const id = String(event.id || "");
+  const res = await db.collection("voices").doc(id).get();
+  const doc = res.data;
+  if (!doc) {
+    throw new Error("找不到这段语音");
+  }
+  const collection = doc.targetType === "capsule" ? "capsules" : doc.targetType === "note" ? "notes" : doc.targetType === "photo" ? "photos" : "footprints";
+  const target = await db.collection(collection).doc(doc.targetId).get();
+  const targetDoc = target.data;
+  let allowed = doc.creatorOpenid === openid;
+  if (!allowed && targetDoc) {
+    if (doc.targetType === "note") {
+      allowed = targetDoc.fromOpenid === openid || targetDoc.toOpenid === openid;
+    } else {
+      allowed = canViewDoc(targetDoc, openid, ctx);
+    }
+  }
+  if (!allowed) {
+    throw new Error("这段语音现在听不了");
+  }
+  const urls = await tempUrlMap([doc.fileID]);
+  return { ok: true, url: urls[doc.fileID] || "", duration: doc.duration || 0 };
+}
+
+function timelineDate(value) {
+  return value || "";
+}
+
+function timelineName(targetOpenid, openid, ctx) {
+  if (!targetOpenid) return "TA";
+  if (targetOpenid === openid) return ctx.user.nickName || "我";
+  if (ctx.partner && targetOpenid === ctx.partner.openid) return ctx.partner.nickName || "TA";
+  return "TA";
+}
+
+async function listTimeline(openid, event) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const offset = clampNumber(event.offset, 0, 5000, 0);
+  const limit = clampNumber(event.limit, 5, 50, 30);
+  const [photoRes, footRes, annRes, capRes, noteRes, wishRes] = await Promise.all([
+    db.collection("photos").where(scope).orderBy("takenAt", "desc").limit(60).get(),
+    db.collection("footprints").where(scope).orderBy("startDate", "desc").limit(60).get(),
+    db.collection("anniversaries").where(scope).limit(60).get(),
+    db.collection("capsules").where(scope).limit(60).get(),
+    db.collection("notes").where(_.or([{ fromOpenid: openid }, { toOpenid: openid }])).limit(60).get(),
+    db.collection("wishes").where(scope).limit(60).get(),
+  ]);
+  const urls = await tempUrlMap(photoRes.data.map((doc) => versionFileID(doc, "thumb")).concat(footRes.data.map((doc) => doc.coverFileID)));
+  const items = [];
+  photoRes.data.forEach((doc) => {
+    const actor = timelineName(doc.creatorOpenid, openid, ctx);
+    const placeText = (doc.place && (doc.place.name || doc.place.city)) || "";
+    items.push({
+      key: `photo:${doc._id}`,
+      type: "photo",
+      id: doc._id,
+      date: timelineDate(doc.takenAt),
+      createdAt: doc.createdAt || 0,
+      title: doc.caption || (doc.kind === "video" ? "一段视频" : "一张照片"),
+      subtitle: [actor + (doc.kind === "video" ? " 拍的视频" : " 拍的"), placeText].filter(Boolean).join(" · "),
+      actor,
+      thumbUrl: urls[versionFileID(doc, "thumb")] || "",
+      link: { page: "viewer", params: {} },
+    });
+  });
+  footRes.data.forEach((doc) => {
+    const actor = timelineName(doc.creatorOpenid, openid, ctx);
+    items.push({
+      key: `footprint:${doc._id}`,
+      type: "footprint",
+      id: doc._id,
+      date: timelineDate(doc.startDate),
+      createdAt: doc.createdAt || 0,
+      title: doc.title || doc.city || "去过一个地方",
+      subtitle: [actor + " 记下的", [doc.city, doc.province].filter(Boolean).join(" · ")].filter(Boolean).join(" · "),
+      actor,
+      thumbUrl: urls[doc.coverFileID] || "",
+      link: { page: "/pages/footprint/city", params: { city: doc.city || doc.title || "" } },
+    });
+  });
+  annRes.data.forEach((doc) => {
+    const month = String(doc.month || 1).padStart(2, "0");
+    const day = String(doc.day || 1).padStart(2, "0");
+    const currentYear = Number(todayShanghai().slice(0, 4));
+    const annYear = doc.yearly !== false ? currentYear : (doc.year || currentYear);
+    const actor = timelineName(doc.creatorOpenid, openid, ctx);
+    items.push({
+      key: `anniversary:${doc._id}`,
+      type: "anniversary",
+      id: doc._id,
+      date: `${annYear}-${month}-${day}`,
+      createdAt: doc.createdAt || 0,
+      title: doc.title || "纪念日",
+      subtitle: [actor + " 记下的", `${month} 月 ${day} 日`].join(" · "),
+      actor,
+      thumbUrl: "",
+      link: { page: "records", params: { id: doc._id } },
+    });
+  });
+  capRes.data.forEach((doc) => {
+    const created = doc.createdAt ? new Date(doc.createdAt) : null;
+    const date = created ? `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}` : doc.openAt || "";
+    const actor = timelineName(doc.creatorOpenid, openid, ctx);
+    items.push({
+      key: `capsule:${doc._id}`,
+      type: "capsule",
+      id: doc._id,
+      date,
+      createdAt: doc.createdAt || 0,
+      title: doc.title || "时光胶囊",
+      subtitle: [actor + " 封的", `${doc.openAt || ""} 开启`].filter(Boolean).join(" · "),
+      actor,
+      thumbUrl: "",
+      link: { page: "/pages/capsule/index", params: { id: doc._id } },
+    });
+  });
+  noteRes.data.forEach((doc) => {
+    const created = doc.createdAt ? new Date(doc.createdAt) : null;
+    const date = created ? `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}` : "";
+    const fromName = timelineName(doc.fromOpenid, openid, ctx);
+    const toName = timelineName(doc.toOpenid, openid, ctx);
+    const mine = doc.fromOpenid === openid;
+    items.push({
+      key: `note:${doc._id}`,
+      type: "note",
+      id: doc._id,
+      date,
+      createdAt: doc.createdAt || 0,
+      title: doc.text || "一句留言",
+      subtitle: mine ? `我给 ${toName} 的留言` : `${fromName} 给我的留言`,
+      actor: fromName,
+      fromName,
+      toName,
+      thumbUrl: "",
+      link: { page: "note", params: {} },
+    });
+  });
+  wishRes.data.forEach((doc) => {
+    const created = doc.createdAt ? new Date(doc.createdAt) : null;
+    const date = created ? `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}` : "";
+    const actor = timelineName(doc.creatorOpenid, openid, ctx);
+    const state = doc.status === "done" ? "已实现" : doc.status === "doing" ? "在做" : "想做";
+    items.push({
+      key: `wish:${doc._id}`,
+      type: "wish",
+      id: doc._id,
+      date,
+      createdAt: doc.createdAt || 0,
+      title: doc.title || "心愿",
+      subtitle: [actor + " 记下的", state].join(" · "),
+      actor,
+      thumbUrl: "",
+      link: { page: "records", params: { id: doc._id } },
+    });
+  });
+  items.sort((left, right) => {
+    if (left.date !== right.date) return left.date < right.date ? 1 : -1;
+    return (right.createdAt || 0) - (left.createdAt || 0);
+  });
+  const type = String(event.type || "");
+  const filtered = type ? items.filter((item) => item.type === type) : items;
+  const start = Math.min(offset, filtered.length);
+  const page = filtered.slice(start, start + limit);
+  return { ok: true, items: page, nextOffset: start + limit < filtered.length ? start + limit : null };
+}
+
+function reviewKeywords(stats) {
+  const list = [];
+  if (stats.photoCount >= 200) list.push("相册富翁");
+  if (stats.monthPeak >= 6 && stats.monthPeak <= 8) list.push("盛夏收藏家");
+  if (stats.tripCount >= 3) list.push("在路上");
+  if (stats.decisionCount >= 10) list.push("选择困难终结者");
+  if (stats.capsuleCount >= 3) list.push("写给未来的人");
+  if (stats.noteCount >= 20) list.push("话很多的爱人");
+  if (stats.recordCount >= 100) list.push("把日子过成计划");
+  if (stats.wishDone >= 3) list.push("说到做到");
+  if (!list.length) list.push("慢慢来的人");
+  return list.slice(0, 3);
+}
+
+function signedDays(from, to) {
+  const left = new Date(`${from}T00:00:00+08:00`).getTime();
+  const right = new Date(`${to}T00:00:00+08:00`).getTime();
+  if (!Number.isFinite(left) || !Number.isFinite(right)) {
+    return 0;
+  }
+  return Math.round((right - left) / 86400000);
+}
+
+function monthOfDate(value) {
+  const month = Number(String(value || "").slice(5, 7));
+  return month >= 1 && month <= 12 ? month : 0;
+}
+
+function reviewKeywordItems(stats, insights) {
+  const items = [];
+  const add = (text, reason) => items.push({ text, reason });
+  if (stats.photoCount >= 200) add("相册富翁", `今年 ${stats.photoCount} 张照片`);
+  if (stats.monthPeak >= 6 && stats.monthPeak <= 8) add("盛夏收藏家", `${stats.monthPeak} 月拍了 ${stats.monthPeakCount} 张`);
+  if (stats.tripCount >= 3) add("在路上", `${stats.tripCount} 次旅行，${insights.totalTripDays} 天在路上`);
+  if (stats.decisionCount >= 10) add("选择困难终结者", `${stats.decisionCount} 个决定`);
+  if (stats.capsuleCount >= 3) add("写给未来的人", `${stats.capsuleCount} 个胶囊`);
+  if (stats.noteCount >= 20) add("话很多的爱人", `${stats.noteCount} 句留言`);
+  if (stats.recordCount >= 100) add("把日子过成计划", `${stats.recordCount} 条记录`);
+  if (stats.wishDone >= 3) add("说到做到", `完成 ${stats.wishDone} 个心愿`);
+  if (!items.length) add("慢慢来的人", "日子还长");
+  return items.slice(0, 6);
+}
+
+async function annualReview(openid, event) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const year = clampNumber(event.year, 2000, 2100, Number(todayShanghai().slice(0, 4)));
+  const start = `${year}-01-01`;
+  const end = `${year}-12-31`;
+  const prevStart = `${year - 1}-01-01`;
+  const prevEnd = `${year - 1}-12-31`;
+  const [photoRes, footRes, allFootRes, tripRes, scheduleRes, annRes, birthdayRes, wishRes, decisionRes, capsuleRes, noteRes, prevPhotoRes, prevScheduleRes, prevWishRes] = await Promise.all([
+    db.collection("photos").where(_.and([scope, { takenAt: _.gte(start).and(_.lte(end)) }])).orderBy("takenAt", "asc").limit(500).get(),
+    db.collection("footprints").where(_.and([scope, { startDate: _.gte(start).and(_.lte(end)) }])).limit(200).get(),
+    db.collection("footprints").where(scope).limit(500).get(),
+    db.collection("trips").where(_.and([scope, { startDate: _.gte(start).and(_.lte(end)) }])).limit(100).get(),
+    db.collection("schedules").where(_.and([scope, { date: _.gte(start).and(_.lte(end)) }])).limit(300).get(),
+    db.collection("anniversaries").where(scope).limit(200).get(),
+    db.collection("birthdays").where(scope).limit(100).get(),
+    db.collection("wishes").where(scope).limit(200).get(),
+    db.collection("decisions").where(scope).limit(200).get(),
+    db.collection("capsules").where(scope).limit(100).get(),
+    db.collection("notes").where(_.or([{ fromOpenid: openid }, { toOpenid: openid }])).limit(300).get(),
+    db.collection("photos").where(_.and([scope, { takenAt: _.gte(prevStart).and(_.lte(prevEnd)) }])).count(),
+    db.collection("schedules").where(_.and([scope, { date: _.gte(prevStart).and(_.lte(prevEnd)) }])).count(),
+    db.collection("wishes").where(_.and([scope, { status: "done" }, { completedAt: _.gte(prevStart).and(_.lte(prevEnd)) }])).count(),
+  ]);
+  const months = new Array(12).fill(0);
+  const monthDocs = new Array(12).fill(null);
+  photoRes.data.forEach((item) => {
+    const month = monthOfDate(item.takenAt);
+    if (month) {
+      months[month - 1] += 1;
+      if (!monthDocs[month - 1]) {
+        monthDocs[month - 1] = item;
+      }
+    }
+  });
+  const monthShotDocs = monthDocs.map((doc, index) => ({ month: index + 1, count: months[index], doc }));
+  const monthUrls = await tempUrlMap(monthShotDocs.map((entry) => (entry.doc ? versionFileID(entry.doc, "thumb") : "")));
+  const monthShots = monthShotDocs.map((entry, index) => ({
+    month: entry.month,
+    count: entry.count,
+    delta: index === 0 ? 0 : entry.count - months[index - 1],
+    id: entry.doc ? entry.doc._id : "",
+    thumbUrl: entry.doc ? monthUrls[versionFileID(entry.doc, "thumb")] || "" : "",
+    caption: entry.doc ? entry.doc.caption || "" : "",
+  }));
+
+  const cityMap = new Map();
+  allFootRes.data.forEach((item) => {
+    const name = item.city || item.title;
+    if (!name) return;
+    const current = cityMap.get(name) || { city: name, count: 0, firstDate: item.startDate || "", totalCount: 0 };
+    current.totalCount += 1;
+    if (item.startDate && (!current.firstDate || item.startDate < current.firstDate)) {
+      current.firstDate = item.startDate;
+    }
+    cityMap.set(name, current);
+  });
+  footRes.data.forEach((item) => {
+    const name = item.city || item.title;
+    if (!name) return;
+    const current = cityMap.get(name) || { city: name, count: 0, firstDate: item.startDate || "", totalCount: 0 };
+    current.count += 1;
+    cityMap.set(name, current);
+  });
+  const cityStats = Array.from(cityMap.values())
+    .map((item) => ({ ...item, isNew: String(item.firstDate || "").startsWith(String(year)) }))
+    .filter((item) => item.count > 0)
+    .sort((left, right) => right.count - left.count || left.city.localeCompare(right.city));
+  const citySet = new Set(cityStats.map((item) => item.city));
+  const newCities = cityStats.filter((item) => item.isNew).map((item) => item.city).slice(0, 8);
+  const mostVisitedCity = cityStats[0] || null;
+
+  const photoCityMap = new Map();
+  photoRes.data.forEach((item) => {
+    const name = (item.place && (item.place.city || item.place.name)) || item.city || "";
+    if (!name) return;
+    photoCityMap.set(name, (photoCityMap.get(name) || 0) + 1);
+  });
+  const mostPhotographedCity = Array.from(photoCityMap.entries())
+    .map(([city, count]) => ({ city, count }))
+    .sort((left, right) => right.count - left.count)[0] || null;
+
+  const dayMap = new Map();
+  photoRes.data.forEach((item) => {
+    if (!item.takenAt) return;
+    dayMap.set(item.takenAt, (dayMap.get(item.takenAt) || 0) + 1);
+  });
+  const busiestDay = Array.from(dayMap.entries())
+    .map(([date, count]) => ({ date, count }))
+    .sort((left, right) => right.count - left.count || (left.date < right.date ? 1 : -1))[0] || null;
+
+  const recordMonths = new Array(12).fill(0);
+  photoRes.data.forEach((item) => {
+    const month = monthOfDate(item.takenAt);
+    if (month) recordMonths[month - 1] += 1;
+  });
+  footRes.data.forEach((item) => {
+    const month = monthOfDate(item.startDate);
+    if (month) recordMonths[month - 1] += 1;
+  });
+  scheduleRes.data.forEach((item) => {
+    const month = monthOfDate(item.date);
+    if (month) recordMonths[month - 1] += 1;
+  });
+  const busiestMonthCount = Math.max.apply(null, recordMonths.concat([0]));
+  const busiestMonth = busiestMonthCount
+    ? { month: recordMonths.indexOf(busiestMonthCount) + 1, count: busiestMonthCount }
+    : null;
+
+  const sortedTrips = tripRes.data.slice().sort((left, right) => (left.startDate < right.startDate ? -1 : 1));
+  const firstTrip = sortedTrips[0] ? { title: sortedTrips[0].title || "旅程", startDate: sortedTrips[0].startDate, endDate: sortedTrips[0].endDate } : null;
+  const lastTrip = sortedTrips.length ? { title: sortedTrips[sortedTrips.length - 1].title || "旅程", startDate: sortedTrips[sortedTrips.length - 1].startDate, endDate: sortedTrips[sortedTrips.length - 1].endDate } : null;
+  let longestTrip = null;
+  let totalTripDays = 0;
+  tripRes.data.forEach((item) => {
+    const days = item.startDate && item.endDate ? dayDiff(item.startDate, item.endDate) : 1;
+    totalTripDays += days;
+    if (!longestTrip || days > longestTrip.days) {
+      longestTrip = { title: item.title || "旅程", days };
+    }
+  });
+
+  const today = todayShanghai();
+  const anniversaries = annRes.data
+    .filter((item) => (item.yearly !== false ? true : item.year === year))
+    .map((item) => {
+      const month = item.month || 1;
+      const day = item.day || 1;
+      const days = signedDays(today, dateOn(year, month, day));
+      return {
+        title: item.title || "纪念日",
+        month,
+        day,
+        times: item.yearly !== false && item.year ? year - item.year + 1 : 1,
+        daysFromToday: days,
+        daysText: days >= 0 ? `还有 ${days} 天` : `已经过了 ${-days} 天`,
+      };
+    })
+    .slice(0, 20);
+  const birthdays = birthdayRes.data.map((item) => {
+    const month = item.month || 1;
+    const day = item.day || 1;
+    const days = item.calendar === "lunar" ? null : signedDays(today, dateOn(year, month, day));
+    return {
+      title: item.title || "生日",
+      month,
+      day,
+      calendar: item.calendar || "solar",
+      times: item.year ? year - item.year + 1 : 1,
+      daysFromToday: days,
+      daysText: days === null ? "" : days >= 0 ? `还有 ${days} 天` : `已经过了 ${-days} 天`,
+    };
+  });
+
+  const inYear = (stamp) => {
+    if (!stamp) return false;
+    const date = new Date(stamp);
+    return date.getFullYear() === year;
+  };
+  const yearAnniversaries = annRes.data.filter((item) => inYear(item.createdAt));
+  const yearBirthdays = birthdayRes.data.filter((item) => inYear(item.createdAt));
+  const yearWishes = wishRes.data.filter((item) => inYear(item.createdAt) || String(item.completedAt || "").slice(0, 4) === String(year));
+  const yearDecisions = decisionRes.data.filter((item) => inYear(item.createdAt));
+  const yearCapsules = capsuleRes.data.filter((item) => inYear(item.createdAt));
+  const yearNotes = noteRes.data.filter((item) => inYear(item.createdAt));
+  const recordCount =
+    scheduleRes.data.length +
+    yearAnniversaries.length +
+    yearBirthdays.length +
+    yearWishes.length +
+    yearDecisions.length +
+    yearCapsules.length +
+    yearNotes.length;
+  const monthPeakCount = Math.max.apply(null, months);
+  const wishDone = yearWishes.filter((item) => item.status === "done").length;
+  const wishTotal = yearWishes.length;
+  const firstPhoto = photoRes.data[0] || null;
+  const lastPhoto = photoRes.data.length ? photoRes.data[photoRes.data.length - 1] : null;
+
+  const oldestWishDoc = wishRes.data
+    .filter((item) => item.status !== "done")
+    .sort((left, right) => (left.createdAt || 0) - (right.createdAt || 0))[0];
+  const oldestWish = oldestWishDoc
+    ? { title: oldestWishDoc.title || "一个心愿", days: Math.max(0, Math.floor((Date.now() - (oldestWishDoc.createdAt || Date.now())) / 86400000)) }
+    : null;
+  const futureCapsules = capsuleRes.data
+    .filter((item) => item.openAt && item.openAt >= today)
+    .sort((left, right) => (left.openAt < right.openAt ? -1 : 1));
+  const nextCapsule = futureCapsules[0]
+    ? { title: futureCapsules[0].title || "时光胶囊", openAt: futureCapsules[0].openAt, daysLeft: signedDays(today, futureCapsules[0].openAt) }
+    : null;
+  const notes = yearNotes
+    .slice()
+    .sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0))
+    .slice(0, 2)
+    .map((item) => ({
+      text: item.text || "",
+      fromName: timelineName(item.fromOpenid, openid, ctx),
+      toName: timelineName(item.toOpenid, openid, ctx),
+      mine: item.fromOpenid === openid,
+    }));
+  const noteLongest = yearNotes.reduce((max, item) => Math.max(max, String(item.text || "").length), 0);
+
+  const insights = {
+    photoPerWeek: photoRes.data.length ? Math.round((photoRes.data.length / 52) * 10) / 10 : 0,
+    photoDelta: photoRes.data.length - (prevPhotoRes.total || 0),
+    recordPerDay: recordCount ? Math.round((recordCount / 365) * 10) / 10 : 0,
+    recordDelta: null,
+    totalTripDays,
+    avgTripDays: tripRes.data.length ? Math.round((totalTripDays / tripRes.data.length) * 10) / 10 : 0,
+    firstLastSpanDays: firstPhoto && lastPhoto ? signedDays(firstPhoto.takenAt, lastPhoto.takenAt) : 0,
+    wishRate: wishTotal ? Math.round((wishDone / wishTotal) * 100) : 0,
+    wishDelta: wishDone - (prevWishRes.total || 0),
+    decisionsPerMonth: Math.round((yearDecisions.length / 12) * 10) / 10,
+    notesPerMonth: Math.round((yearNotes.length / 12) * 10) / 10,
+  };
+
+  const stats = {
+    year,
+    photoCount: photoRes.data.length,
+    recordCount,
+    cityCount: citySet.size,
+    tripCount: tripRes.data.length,
+    scheduleCount: scheduleRes.data.length,
+    decisionCount: yearDecisions.length,
+    capsuleCount: yearCapsules.length,
+    noteCount: yearNotes.length,
+    wishDone,
+    wishTotal,
+    monthPeak: monthPeakCount ? months.indexOf(monthPeakCount) + 1 : 0,
+    monthPeakCount,
+    prevPhotoCount: prevPhotoRes.total || 0,
+    prevRecordCount: null,
+    prevWishDone: prevWishRes.total || 0,
+  };
+  const step = Math.max(1, Math.floor(photoRes.data.length / 12));
+  const picks = [];
+  for (let index = 0; index < photoRes.data.length && picks.length < 12; index += step) {
+    picks.push(photoRes.data[index]);
+  }
+  const urls = await tempUrlMap(
+    picks
+      .map((doc) => versionFileID(doc, "thumb"))
+      .concat([firstPhoto, lastPhoto].filter(Boolean).map((doc) => versionFileID(doc, "thumb")))
+  );
+  const photoWall = picks.map((doc) => ({ id: doc._id, thumbUrl: urls[versionFileID(doc, "thumb")] || "", takenAt: doc.takenAt || "", caption: doc.caption || "" }));
+  const firstPhotoView = firstPhoto ? { id: firstPhoto._id, thumbUrl: urls[versionFileID(firstPhoto, "thumb")] || "", takenAt: firstPhoto.takenAt || "", caption: firstPhoto.caption || "" } : null;
+  const lastPhotoView = lastPhoto ? { id: lastPhoto._id, thumbUrl: urls[versionFileID(lastPhoto, "thumb")] || "", takenAt: lastPhoto.takenAt || "", caption: lastPhoto.caption || "" } : null;
+  const keywordItems = reviewKeywordItems(stats, insights);
+  const keywords = keywordItems.map((item) => item.text);
+  const wishItems = yearWishes.map((item) => ({ id: item._id, title: item.title || "心愿", status: item.status || "todo", completedAt: item.completedAt || "" }));
+  let aiText = "";
+  if (ctx.user.reviewAI !== false && deepSeekKey()) {
+    try {
+      const lines = [
+        `年份：${year}`,
+        `照片：${stats.photoCount} 张（每周约 ${insights.photoPerWeek} 张，去年 ${stats.prevPhotoCount} 张）`,
+        `记录：${stats.recordCount} 条`,
+        `城市：${cityStats.map((item) => `${item.city} ${item.count} 次`).slice(0, 10).join("、") || "无"}`,
+        `今年新解锁城市：${newCities.join("、") || "无"}`,
+        `旅程：${tripRes.data.map((item) => item.title).slice(0, 8).join("、") || "无"}；一共 ${totalTripDays} 天`,
+        `最热闹的月份：${stats.monthPeak ? `${stats.monthPeak} 月，${stats.monthPeakCount} 张照片` : "无"}`,
+        `照片最多的一天：${busiestDay ? `${busiestDay.date}，${busiestDay.count} 张` : "无"}`,
+        `第一张照片：${firstPhoto ? firstPhoto.takenAt : "无"}；最近一张：${lastPhoto ? lastPhoto.takenAt : "无"}`,
+        `一起决定：${yearDecisions.map((item) => item.title).slice(0, 10).join("、") || "无"}`,
+        `留言：${yearNotes.length} 条；胶囊：${yearCapsules.map((item) => item.title).slice(0, 6).join("、") || "无"}`,
+        `心愿：完成 ${wishDone}/${wishTotal}，完成率 ${insights.wishRate}%`,
+        `实现的心愿：${yearWishes.filter((item) => item.status === "done").map((item) => item.title).slice(0, 8).join("、") || "无"}`,
+      ];
+      if (ctx.user.reviewIncludeChat) {
+        const asks = await db.collection("asks").where({ openid, date: _.gte(start).and(_.lte(end)) }).limit(20).get();
+        lines.push(`聊天主题：${asks.data.map((item) => item.question).slice(0, 10).join("；") || "无"}`);
+      }
+      if (ctx.user.reviewIncludePeriod) {
+        const access = periodAccess(ctx.user, ctx.partner);
+        if (access.visible) {
+          const periods = await listByOwner("periods", access.ownerOpenid);
+          lines.push(`经期记录：${periods.filter((item) => (item.startDate || "") >= start && (item.startDate || "") <= end).length} 次（只用作数量统计，不要展开）`);
+        }
+      }
+      const result = await postJson(
+        "https://api.deepseek.com/chat/completions",
+        { Authorization: `Bearer ${deepSeekKey()}`, "Content-Type": "application/json" },
+        {
+          model: "deepseek-chat",
+          temperature: 0.8,
+          messages: [
+            {
+              role: "system",
+              content: "你在为两个人的私密小程序写年度回顾。只根据给出的统计写 4 到 6 句温柔的中文，不超过 500 字。要引用具体事实：最热闹的月份、第一次和最近一张照片、最长的一次旅程、完成的心愿。不要编造数字，不要提隐私数据细节，不要写榜单或排名。只输出正文。",
+            },
+            { role: "user", content: lines.join("\n") },
+          ],
+        }
+      );
+      aiText = String((result.choices && result.choices[0] && result.choices[0].message && result.choices[0].message.content) || "").trim().slice(0, 500);
+    } catch (error) {
+      console.warn("年度回顾 AI 失败", error);
+      aiText = "";
+    }
+  }
+  return {
+    ok: true,
+    stats,
+    months,
+    monthShots,
+    cities: cityStats.map((item) => item.city).slice(0, 30),
+    cityStats: cityStats.slice(0, 12),
+    mostVisitedCity,
+    mostPhotographedCity,
+    newCities,
+    firstPhoto: firstPhotoView,
+    lastPhoto: lastPhotoView,
+    firstTrip,
+    lastTrip,
+    longestTrip,
+    busiestDay,
+    busiestMonth,
+    anniversaries,
+    birthdays,
+    wishItems,
+    oldestWish,
+    notes,
+    noteLongest,
+    nextCapsule,
+    insights,
+    keywords,
+    keywordItems,
+    photoWall,
+    aiText,
+    togetherSince: ctx.user.togetherSince || "",
+    highlights: {
+      trips: tripRes.data.map((item) => item.title).filter(Boolean).slice(0, 8),
+      decisions: yearDecisions.map((item) => item.title).filter(Boolean).slice(0, 8),
+      capsules: yearCapsules.map((item) => item.title).filter(Boolean).slice(0, 6),
+      wishes: yearWishes.filter((item) => item.status === "done").map((item) => item.title).filter(Boolean).slice(0, 6),
+    },
+  };
+}
+
+async function saveReviewSettings(openid, event) {
+  const user = await ensureUser(openid);
+  await updateUser(openid, user, {
+    reviewAI: event.reviewAI !== false,
+    reviewIncludeChat: event.reviewIncludeChat === true,
+    reviewIncludePeriod: event.reviewIncludePeriod === true,
+    updatedAt: Date.now(),
+  });
+  return session(openid);
+}
+
+async function exportData(openid) {
+  const user = await ensureUser(openid);
+  const partner = user.chosenOpenid ? await findUser(user.chosenOpenid) : null;
+  const mutual = isMutual(user, partner);
+  const [periods, anniversaries, birthdays, schedules, wishes, decisions, capsules, albums, photos, footprints, trips, notes, asks] = await Promise.all([
+    user.gender === "female" ? listByOwner("periods", openid) : [],
+    listByCreator("anniversaries", openid, 200),
+    listByCreator("birthdays", openid, 200),
+    listByCreator("schedules", openid, 200),
+    listByCreator("wishes", openid, 200),
+    listByCreator("decisions", openid, 200),
+    listByCreator("capsules", openid, 200),
+    listByCreator("albums", openid, 100),
+    listByCreator("photos", openid, 300),
+    listByCreator("footprints", openid, 300),
+    listByCreator("trips", openid, 100),
+    db.collection("notes").where(_.or([{ fromOpenid: openid }, { toOpenid: openid }])).limit(200).get().then((res) => res.data),
+    db.collection("asks").where({ openid }).limit(100).get().then((res) => res.data),
+  ]);
+  return {
+    ok: true,
+    exportedAt: new Date().toISOString(),
+    user: publicUser(user),
+    partner: partner ? { openid: partner.openid, nickName: partner.nickName || "", gender: partner.gender || "" } : null,
+    mutual,
+    data: {
+      periods: periods.map((item) => ({ startDate: item.startDate, endDate: item.endDate, notes: item.notes || [] })),
+      anniversaries: anniversaries.map((item) => ({ title: item.title, month: item.month, day: item.day, year: item.year, yearly: item.yearly, remind: item.remind, visibility: item.visibility })),
+      birthdays: birthdays.map((item) => ({ title: item.title, calendar: item.calendar, year: item.year, month: item.month, day: item.day, visibility: item.visibility })),
+      schedules: schedules.map((item) => ({ title: item.title, date: item.date, note: item.note, remind: item.remind, visibility: item.visibility })),
+      wishes: wishes.map((item) => ({ title: item.title, targetDate: item.targetDate, status: item.status, completedAt: item.completedAt, place: item.place, visibility: item.visibility })),
+      decisions: decisions.map((item) => ({ title: item.title, options: item.options, result: item.result, createdAt: item.createdAt })),
+      capsules: capsules.map((item) => ({ title: item.title, content: item.content, openAt: item.openAt, visibility: item.visibility, createdAt: item.createdAt })),
+      albums: albums.map((item) => ({ title: item.title, visibility: item.visibility, createdAt: item.createdAt })),
+      footprints: footprints.map((item) => ({ title: item.title, city: item.city, province: item.province, startDate: item.startDate, endDate: item.endDate, category: item.category, note: item.note, visibility: item.visibility })),
+      trips: trips.map((item) => ({ title: item.title, startDate: item.startDate, endDate: item.endDate, visibility: item.visibility })),
+      notes: notes.map((item) => ({ fromMe: item.fromOpenid === openid, text: item.text, createdAt: item.createdAt })),
+      asks: asks.map((item) => ({ date: item.date, question: item.question, answer: item.answer })),
+    },
+    files: photos.slice(0, 300).map((item) => ({
+      id: item._id,
+      kind: item.kind || "image",
+      digest: item.digest || "",
+      takenAt: item.takenAt || "",
+      caption: item.caption || "",
+      place: item.place || null,
+      versions: item.versions || null,
+    })),
+    excludes: ["照片和视频的二进制文件", "对方仅自己可见的内容", "对方未共享的记录"],
+  };
 }

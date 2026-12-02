@@ -1,0 +1,41 @@
+<view class="page">
+  <view class="head">
+    <view class="title">{{city}}</view>
+    <view class="muted">来过 {{count}} 次<text wx:if="{{firstDate}}"> · 第一次 {{firstDate}}</text></view>
+    <view class="muted" wx:if="{{lastDate && lastDate !== firstDate}}">最近一次 {{lastDate}}</view>
+  </view>
+
+  <map
+    class="map"
+    latitude="{{map.latitude}}"
+    longitude="{{map.longitude}}"
+    scale="{{map.scale}}"
+    markers="{{map.markers}}"
+    include-points="{{map.points}}"
+  ></map>
+
+  <view class="sec">这里的照片</view>
+  <scroll-view class="photo-strip" scroll-x enhanced show-scrollbar="{{false}}" wx:if="{{photos.length}}">
+    <image
+      wx:for="{{photos}}"
+      wx:key="id"
+      class="photo-item"
+      src="{{item.thumbUrl}}"
+      mode="aspectFill"
+      data-id="{{item.id}}"
+      bindtap="openPhoto"
+    />
+  </scroll-view>
+  <view class="muted empty" wx:if="{{!photos.length && !loading}}">这个城市还没有照片</view>
+
+  <view class="sec">每次来这里</view>
+  <view class="visit" wx:for="{{items}}" wx:key="id">
+    <view class="visit-title">{{item.title}}</view>
+    <view class="muted">{{item.startDate}}<text wx:if="{{item.endDate && item.endDate !== item.startDate}}"> - {{item.endDate}}</text> · {{item.days}} 天</view>
+    <view class="muted" wx:if="{{item.note}}">{{item.note}}</view>
+  </view>
+
+  <view class="muted empty" wx:if="{{!items.length && !loading}}">还没有记录</view>
+
+  <photo-viewer items="{{viewerItems}}" index="{{viewerIndex}}" show="{{viewerOpen}}" bind:close="closeViewer" />
+</view>

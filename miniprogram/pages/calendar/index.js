@@ -3,7 +3,8 @@ const { buildMarks } = require("../../utils/cycle");
 const { addDays, anniversaryOn, anniversaryIndex, chineseDate, diffDays, displayDate, nextOccurrence, pad, todayString } = require("../../utils/date");
 const { defaultRemind, normalizeRemind } = require("../../utils/remind");
 const subscribe = require("../../utils/subscribe");
-const { getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { getSheetInset, getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { setOverlay } = require("../../utils/overlay");
 
 function readChineseDate(text) {
   const matched = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(text || ""));
@@ -55,6 +56,7 @@ Component({
     almanacHint: "点一天看黄历",
     holidaysStale: "",
     tabClearance: 120,
+    sheetInset: getSheetInset(),
   },
   properties: {
     active: {
@@ -67,6 +69,10 @@ Component({
       if (value && this.year) {
         this.reload();
       }
+    },
+    sheet(value) {
+      const modal = value === "period" || value === "anniversary" || value === "birthday" || value === "schedule" || value === "detail";
+      setOverlay("calendar.sheet", modal);
     },
   },
   lifetimes: {
@@ -87,6 +93,7 @@ Component({
         festivals.offChange(this.festivalWatcher);
         this.festivalWatcher = null;
       }
+      setOverlay("calendar.sheet", false);
     },
   },
   pageLifetimes: {
@@ -331,6 +338,11 @@ Component({
     (this.session.schedules || []).forEach((item) => {
       if (item.date >= today && item.date <= end) {
         items.push({ id: item._id, kind: "schedule", date: item.date, title: item.title });
+      }
+    });
+    (this.session.capsules || []).forEach((item) => {
+      if (item.openAt >= today && item.openAt <= end) {
+        items.push({ id: item.id, kind: "capsule", date: item.openAt, title: `时光胶囊「${item.title}」可以开启` });
       }
     });
     festivals.nextOffDays(today, end).forEach((item) => {
@@ -580,6 +592,9 @@ Component({
   openUpcoming(event) {
     const id = event.currentTarget.dataset.id;
     const kind = event.currentTarget.dataset.kind;
+    if (kind === "capsule") {
+      return;
+    }
     const item = (this.data.upcoming || []).find((entry) => entry.id === id);
     if (!item) {
       return;

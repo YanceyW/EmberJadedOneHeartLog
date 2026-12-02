@@ -1,0 +1,65 @@
+<view class="page">
+  <view class="head" wx:if="{{trip}}">
+    <view class="title">{{trip.title}}</view>
+    <view class="muted" wx:if="{{!trip.mine}}">{{trip.startDate}} - {{trip.endDate}} · {{trip.days}} 天</view>
+    <view class="muted date-row" wx:else>
+      <picker mode="date" value="{{trip.startDate}}" data-field="startDate" bindchange="changeDate">
+        <text class="date-pill">{{trip.startDate}}</text>
+      </picker>
+      <text>至</text>
+      <picker mode="date" value="{{trip.endDate}}" data-field="endDate" bindchange="changeDate">
+        <text class="date-pill">{{trip.endDate}}</text>
+      </picker>
+      <text>· {{trip.days}} 天</text>
+    </view>
+    <view class="muted">{{trip.footprintCount}} 个地方 · {{trip.cityCount}} 个城市</view>
+    <view class="actions">
+      <view class="pill" bindtap="poster">{{posterBusy ? "画海报中…" : "旅行海报"}}</view>
+      <view class="pill" wx:if="{{trip.mine}}" bindtap="rename">改名</view>
+      <view class="pill danger" wx:if="{{trip.mine}}" bindtap="remove">删除旅程</view>
+    </view>
+  </view>
+
+  <canvas type="2d" id="tripPoster" class="poster-canvas"></canvas>
+
+  <map
+    class="map"
+    latitude="{{map.latitude}}"
+    longitude="{{map.longitude}}"
+    scale="{{map.scale}}"
+    markers="{{map.markers}}"
+    polyline="{{map.polyline}}"
+    include-points="{{map.points}}"
+  ></map>
+
+  <view class="sec">这一路的照片</view>
+  <scroll-view class="photo-strip" scroll-x enhanced show-scrollbar="{{false}}" wx:if="{{photos.length}}">
+    <image
+      wx:for="{{photos}}"
+      wx:key="id"
+      class="photo-item"
+      src="{{item.thumbUrl}}"
+      mode="aspectFill"
+      data-id="{{item.id}}"
+      bindtap="openPhoto"
+    />
+  </scroll-view>
+  <view class="muted empty" wx:if="{{!photos.length}}">这次旅程还没有照片</view>
+
+  <view class="sec">这一路</view>
+  <view class="place" wx:for="{{items}}" wx:key="id">
+    <view class="dot"></view>
+    <view class="place-body">
+      <view class="place-title">{{item.title}}</view>
+      <view class="muted">{{item.city}} · {{item.startDate}}</view>
+      <view class="muted" wx:if="{{item.note}}">{{item.note}}</view>
+    </view>
+  </view>
+
+  <view class="muted empty" wx:if="{{!items.length}}">这次旅程还没有地方，点下面加一个。</view>
+
+  <view class="tail"></view>
+  <view class="fab" bindtap="addPlace">加一个地方</view>
+
+  <photo-viewer items="{{viewerItems}}" index="{{viewerIndex}}" show="{{viewerOpen}}" bind:close="closeViewer" />
+</view>

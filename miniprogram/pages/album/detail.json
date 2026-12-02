@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "相册",
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "photo-viewer": "/components/photo-viewer/index"
+  }
+}

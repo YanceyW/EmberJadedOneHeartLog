@@ -1,0 +1,240 @@
+<view class="review">
+  <view class="back" bindtap="back">‹</view>
+  <swiper class="deck" current="{{current}}" bindchange="onChange">
+    <swiper-item wx:for="{{scenes}}" wx:key="key">
+      <view class="scene">
+        <scroll-view class="scene-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+        <block wx:if="{{item.type === 'cover'}}">
+          <view class="moon"></view>
+          <picker mode="selector" range="{{years}}" value="{{yearIndex}}" bindchange="onYear">
+            <view class="year">{{year}} ›</view>
+          </picker>
+          <view class="cover-title">我们的这一年</view>
+          <view class="cover-sub" wx:if="{{togetherDays}}">在一起 {{togetherDays}} 天</view>
+          <view class="cover-meta">{{stats.cityCount || 0}} 个城市 · {{stats.photoCount || 0}} 张照片 · {{stats.decisionCount || 0}} 个决定</view>
+          <view class="heart"></view>
+          <view class="cover-tip">左右滑动继续</view>
+        </block>
+
+        <block wx:elif="{{item.type === 'stats'}}">
+          <view class="scene-title">这一年的数字</view>
+          <view class="stat-grid">
+            <view class="stat">
+              <view class="stat-num">{{stats.photoCount}}</view>
+              <view class="stat-label">张照片</view>
+              <view class="stat-hint">{{hints.photo}}</view>
+            </view>
+            <view class="stat">
+              <view class="stat-num">{{stats.recordCount}}</view>
+              <view class="stat-label">条记录</view>
+              <view class="stat-hint">{{hints.record}}</view>
+            </view>
+            <view class="stat">
+              <view class="stat-num">{{stats.cityCount}}</view>
+              <view class="stat-label">个城市</view>
+              <view class="stat-hint">{{hints.city}}</view>
+            </view>
+            <view class="stat">
+              <view class="stat-num">{{stats.tripCount}}</view>
+              <view class="stat-label">次旅行</view>
+              <view class="stat-hint">{{hints.trip}}</view>
+            </view>
+            <view class="stat">
+              <view class="stat-num">{{stats.wishDone}}/{{stats.wishTotal}}</view>
+              <view class="stat-label">个心愿</view>
+              <view class="stat-hint">{{hints.wish}}</view>
+            </view>
+            <view class="stat">
+              <view class="stat-num">{{stats.decisionCount}}</view>
+              <view class="stat-label">个决定</view>
+              <view class="stat-hint">{{hints.decision}}</view>
+            </view>
+            <view class="stat">
+              <view class="stat-num">{{stats.capsuleCount}}</view>
+              <view class="stat-label">个胶囊</view>
+              <view class="stat-hint">{{hints.capsule}}</view>
+            </view>
+            <view class="stat">
+              <view class="stat-num">{{stats.noteCount}}</view>
+              <view class="stat-label">句留言</view>
+              <view class="stat-hint">{{hints.note}}</view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:elif="{{item.type === 'photos'}}">
+          <view class="scene-title">相册里的这一年</view>
+          <view class="wall">
+            <image
+              wx:for="{{photoWall}}"
+              wx:key="id"
+              class="wall-img"
+              src="{{item.src}}"
+              mode="aspectFill"
+              data-date="{{item.takenAt}}"
+              bindtap="openPhotoMonth"
+            />
+          </view>
+          <view class="scene-note" wx:if="{{firstPhoto && lastPhoto}}">从 {{firstPhoto.takenAt}} 到 {{lastPhoto.takenAt}}，一共 {{insights.firstLastSpanDays}} 天。</view>
+        </block>
+
+        <block wx:elif="{{item.type === 'months'}}">
+          <view class="scene-title">每个月留下了什么</view>
+          <view class="scene-note" wx:if="{{busiestMonth}}">{{busiestMonth.month}} 月最热闹，留下了 {{busiestMonth.count}} 条记录。</view>
+          <view class="month-list">
+            <view class="month-row" wx:for="{{monthShots}}" wx:key="month" data-month="{{item.month}}" bindtap="openMonth">
+              <view class="month-name">{{item.month}} 月</view>
+              <image wx:if="{{item.src}}" class="month-thumb" src="{{item.src}}" mode="aspectFill" />
+              <view wx:else class="month-thumb quiet"></view>
+              <view class="month-meta">
+                <view>{{item.count ? item.count + " 张" : "这个月比较安静"}}</view>
+                <view class="month-delta" wx:if="{{item.count && item.delta}}">{{item.delta > 0 ? "+" + item.delta : item.delta}} 张</view>
+              </view>
+              <view class="month-go">›</view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:elif="{{item.type === 'cities'}}">
+          <view class="scene-title">去过的城市</view>
+          <view class="scene-note" wx:if="{{mostVisitedCity}}">最常去 {{mostVisitedCity.city}}，今年 {{mostVisitedCity.count}} 次。</view>
+          <view class="scene-note" wx:if="{{mostPhotographedCity}}">照片里出现最多的是 {{mostPhotographedCity.city}}，{{mostPhotographedCity.count}} 张。</view>
+          <view class="scene-note" wx:if="{{newCities.length}}">今年新解锁：{{newCitiesText}}。</view>
+          <view class="city-list">
+            <view class="city-row" wx:for="{{cityStats}}" wx:key="city" data-city="{{item.city}}" bindtap="openCity">
+              <view>
+                <view class="city-name">{{item.city}}</view>
+                <view class="muted">第一次 {{item.firstDate || "不详"}}{{item.isNew ? " · 新解锁" : ""}}</view>
+              </view>
+              <view class="city-count">{{item.count}} 次 ›</view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:elif="{{item.type === 'firstlast'}}">
+          <view class="scene-title">第一次与最近</view>
+          <view class="pair" wx:if="{{firstPhoto}}">
+            <image class="pair-img" src="{{firstPhoto.src}}" mode="aspectFill" data-date="{{firstPhoto.takenAt}}" bindtap="openPhotoMonth" />
+            <view class="pair-copy">
+              <view class="pair-label">今年第一张</view>
+              <view>{{firstPhoto.takenAt}}</view>
+              <view class="muted">{{firstPhoto.caption || "没有写说明"}}</view>
+            </view>
+          </view>
+          <view class="pair" wx:if="{{lastPhoto}}">
+            <image class="pair-img" src="{{lastPhoto.src}}" mode="aspectFill" data-date="{{lastPhoto.takenAt}}" bindtap="openPhotoMonth" />
+            <view class="pair-copy">
+              <view class="pair-label">最近一张</view>
+              <view>{{lastPhoto.takenAt}}</view>
+              <view class="muted">{{lastPhoto.caption || "没有写说明"}}</view>
+            </view>
+          </view>
+          <view class="list-block" wx:if="{{firstTrip || lastTrip}}">
+            <view class="list-head">旅程</view>
+            <view class="list-item" wx:if="{{firstTrip}}">第一次：{{firstTrip.title}}（{{firstTrip.startDate}}）</view>
+            <view class="list-item" wx:if="{{lastTrip}}">最近：{{lastTrip.title}}（{{lastTrip.startDate}}）</view>
+          </view>
+        </block>
+
+        <block wx:elif="{{item.type === 'extremes'}}">
+          <view class="scene-title">年度之最</view>
+          <view class="extreme" wx:if="{{busiestDay}}">
+            <view class="extreme-num">{{busiestDay.count}} 张</view>
+            <view class="extreme-text">照片最多的一天 · {{busiestDay.date}}</view>
+          </view>
+          <view class="extreme" wx:if="{{longestTrip}}">
+            <view class="extreme-num">{{longestTrip.days}} 天</view>
+            <view class="extreme-text">最长的一次旅程 · {{longestTrip.title}}</view>
+          </view>
+          <view class="extreme" wx:if="{{busiestMonth}}">
+            <view class="extreme-num">{{busiestMonth.count}} 条</view>
+            <view class="extreme-text">最忙的一个月 · {{busiestMonth.month}} 月</view>
+          </view>
+          <view class="extreme" wx:if="{{noteLongest}}">
+            <view class="extreme-num">{{noteLongest}} 字</view>
+            <view class="extreme-text">最长的一句留言</view>
+          </view>
+        </block>
+
+        <block wx:elif="{{item.type === 'days'}}">
+          <view class="scene-title">一起过的重要日子</view>
+          <view class="list-block" wx:if="{{anniversaries.length}}">
+            <view class="list-head">纪念日</view>
+            <view class="day-row" wx:for="{{anniversaries}}" wx:key="title">
+              <view>{{item.month}} 月 {{item.day}} 日 · {{item.title}}</view>
+              <view class="muted">{{item.times > 1 ? "第 " + item.times + " 次" : "第一次"}} · {{item.daysText}}</view>
+            </view>
+          </view>
+          <view class="list-block" wx:if="{{birthdays.length}}">
+            <view class="list-head">生日</view>
+            <view class="day-row" wx:for="{{birthdays}}" wx:key="title">
+              <view>{{item.month}} 月 {{item.day}} 日 · {{item.title}}</view>
+              <view class="muted">{{item.calendar === 'lunar' ? "农历" : item.times + " 岁"}} {{item.daysText}}</view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:elif="{{item.type === 'wishes'}}">
+          <view class="scene-title">心愿清单</view>
+          <view class="scene-note">完成 {{stats.wishDone}} / {{stats.wishTotal}} · {{hints.wish}}</view>
+          <view class="list-block">
+            <view class="list-item" wx:for="{{wishItems}}" wx:key="title" data-id="{{item.id}}" bindtap="openRecord">
+              {{item.status === 'done' ? "✓" : "·"}} {{item.title}}{{item.completedAt ? "（" + item.completedAt + "）" : ""}}
+            </view>
+          </view>
+          <view class="scene-note" wx:if="{{oldestWish}}">拖得最久的一个：{{oldestWish.title}}，已经 {{oldestWish.days}} 天。</view>
+        </block>
+
+        <block wx:elif="{{item.type === 'words'}}">
+          <view class="scene-title">一起决定与封存</view>
+          <view class="list-block" wx:if="{{highlights.decisions.length}}">
+            <view class="list-head">一起决定 · {{stats.decisionCount}} 个</view>
+            <view class="list-item" wx:for="{{highlights.decisions}}" wx:key="*this">{{item}}</view>
+          </view>
+          <view class="list-block" wx:if="{{highlights.capsules.length}}">
+            <view class="list-head">封存的胶囊 · {{stats.capsuleCount}} 个</view>
+            <view class="list-item" wx:for="{{highlights.capsules}}" wx:key="*this">{{item}}</view>
+          </view>
+          <view class="scene-note" wx:if="{{nextCapsule}}">最近要打开：{{nextCapsule.title}}，还有 {{nextCapsule.daysLeft}} 天。</view>
+          <view class="list-block" wx:if="{{notes.length}}">
+            <view class="list-head">互相留的话 · {{stats.noteCount}} 句</view>
+            <view class="quote" wx:for="{{notes}}" wx:key="text">
+              <view class="quote-text">“{{item.text}}”</view>
+              <view class="muted">{{item.mine ? "我给 " + item.toName : item.fromName + " 给我"}}</view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:elif="{{item.type === 'keywords'}}">
+          <view class="scene-title">年度关键词</view>
+          <view class="keyword-wrap">
+            <view class="keyword-item" wx:for="{{keywordItems}}" wx:key="text">
+              <view class="keyword">{{item.text}}</view>
+              <view class="keyword-reason">{{item.reason}}</view>
+            </view>
+          </view>
+          <view class="ai-text" wx:if="{{aiText}}">{{aiText}}</view>
+          <view class="scene-note" wx:else>这一年，慢慢来也很好。</view>
+        </block>
+
+        <block wx:else>
+          <view class="year small">{{year}}</view>
+          <view class="cover-title">继续一起拾光</view>
+          <view class="cover-sub">下一年，也把日子过成想记住的样子。</view>
+          <view class="actions">
+            <view class="action" bindtap="savePoster">保存海报</view>
+            <view class="action ghost" data-share="1" bindtap="savePoster">分享给 TA</view>
+          </view>
+          <view class="privacy">海报只包含这一页的数字和照片，不会带聊天和经期记录。</view>
+        </block>
+        </scroll-view>
+      </view>
+    </swiper-item>
+  </swiper>
+
+  <view class="progress">
+    <view class="bar" style="width: {{(current + 1) * 100 / scenes.length}}%;"></view>
+  </view>
+  <view class="skip" bindtap="back">跳过</view>
+  <canvas type="2d" id="poster" class="poster"></canvas>
+</view>

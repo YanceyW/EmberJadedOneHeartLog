@@ -9,5 +9,5 @@
       "config": "0 0 * * * * *"
     }
   ],
-  "timeout": 20
+  "timeout": 30
 }

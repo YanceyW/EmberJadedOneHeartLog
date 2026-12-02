@@ -14,6 +14,18 @@ function readWindow() {
   return wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
 }
 
+function readSafeBottom() {
+  const info = readWindow();
+  const windowHeight = info.windowHeight || 667;
+  if (info.safeAreaInsets && typeof info.safeAreaInsets.bottom === "number") {
+    return Math.max(0, info.safeAreaInsets.bottom);
+  }
+  if (info.safeArea && typeof info.safeArea.bottom === "number") {
+    return Math.max(0, windowHeight - info.safeArea.bottom);
+  }
+  return 0;
+}
+
 /**
  * 底栏到屏幕下/左/右三边的统一间距（px）。
  * 取 32rpx 与底部安全区较大值，保证各机型三边相同且不压到 Home 条。
@@ -22,14 +34,17 @@ function readWindow() {
 function tabEdgeGap() {
   const info = readWindow();
   const windowWidth = info.windowWidth || 375;
-  const windowHeight = info.windowHeight || 667;
-  let safeBottom = 0;
-  if (info.safeAreaInsets && typeof info.safeAreaInsets.bottom === "number") {
-    safeBottom = Math.max(0, info.safeAreaInsets.bottom);
-  } else if (info.safeArea && typeof info.safeArea.bottom === "number") {
-    safeBottom = Math.max(0, windowHeight - info.safeArea.bottom);
-  }
-  return Math.ceil(Math.max(rpxToPx(EDGE_RPX, windowWidth), safeBottom));
+  return Math.ceil(Math.max(rpxToPx(EDGE_RPX, windowWidth), readSafeBottom()));
+}
+
+/**
+ * 弹层底部留白。弹层打开时底栏已经让位，只按 Home 条安全区 + 一点呼吸空间算。
+ * @returns {number}
+ */
+function getSheetInset() {
+  const info = readWindow();
+  const windowWidth = info.windowWidth || 375;
+  return Math.ceil(readSafeBottom() + rpxToPx(48, windowWidth));
 }
 
 /**
@@ -121,6 +136,7 @@ function watchTabClearance(fn) {
 module.exports = {
   rpxToPx,
   tabEdgeGap,
+  getSheetInset,
   estimateTabClearance,
   clearanceFromTop,
   setTabClearance,

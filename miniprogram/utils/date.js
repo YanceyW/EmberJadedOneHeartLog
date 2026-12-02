@@ -75,6 +75,15 @@ function displayDate(text) {
   return `${Number(month)}月${Number(day)}日`;
 }
 
+/** 带年份的日期：2027年11月30日。胶囊这类可能隔几年的日期用它。 */
+function displayFullDate(text) {
+  const [year, month, day] = String(text || "").split("-");
+  if (!year || !month || !day) {
+    return "";
+  }
+  return `${Number(year)}年${Number(month)}月${Number(day)}日`;
+}
+
 module.exports = {
   pad,
   formatDate,
@@ -87,5 +96,6 @@ module.exports = {
   nextOccurrence,
   chineseDate,
   displayDate,
+  displayFullDate,
   solarTermName,
 };

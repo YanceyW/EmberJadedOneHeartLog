@@ -1,0 +1,14 @@
+<view class="card tone-{{tone}} {{empty ? 'is-empty' : ''}}" bindtap="onTap">
+  <view class="cover">
+    <image wx:if="{{cover}}" class="cover-img" src="{{cover}}" mode="aspectFill" lazy-load />
+    <view wx:else class="cover-fallback">
+      <view class="fallback-shape {{tone}}"></view>
+    </view>
+    <view class="badge" wx:if="{{badge}}">{{badge}}</view>
+  </view>
+  <view class="body">
+    <view class="title">{{title}}</view>
+    <view class="meta">{{meta}}</view>
+    <view class="sub" wx:if="{{sub}}">{{sub}}</view>
+  </view>
+</view>

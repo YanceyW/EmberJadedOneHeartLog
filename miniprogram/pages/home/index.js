@@ -5,9 +5,11 @@ const festivals = require("../../utils/festivals");
 const { dayLabel } = festivals;
 const { solarToLunar } = require("../../utils/lunar");
 const { birthdayPhrase } = require("../../utils/birthday");
-const { getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { getSheetInset, getTabClearance, watchTabClearance } = require("../../utils/layout");
+const { setOverlay } = require("../../utils/overlay");
 const subscribe = require("../../utils/subscribe");
 const homeCards = require("../../utils/home-cards");
+const loader = require("../../utils/media-loader");
 const { skyMoment, moonMoment, moonPhaseKey, skyColors, clockMinutes, frameEdges, createCast, stepCast, paintCast, nudgeCast, brushSnow, pokeFog, makeFlakeSprite } = require("../../utils/sky");
 
 const DEFAULT_NOTE = "今天也要好好照顾自己。";
@@ -77,12 +79,14 @@ Component({
     needLocate: false,
     reminder: "",
     nextText: "最近还没有安排",
+    memory: { albumCover: "", albumMeta: "还没有照片", albumSub: "点这里上传第一张", footMeta: "还没有足迹", reviewMeta: "还没有照片和足迹", reviewYear: "" },
     aiLines: [],
     aiScore: 0,
     needCity: false,
     cityName: "",
     region: ["北京市", "北京市", "东城区"],
     tabClearance: 120,
+    sheetInset: getSheetInset(),
     noteVisible: false,
     noteText: "",
     noteFrom: "",
@@ -125,6 +129,12 @@ Component({
       }
       this.syncSkyPause();
     },
+    noteOpen(value) {
+      setOverlay("home.note", !!value);
+    },
+    addOpen(value) {
+      setOverlay("home.add", !!value);
+    },
   },
   lifetimes: {
     attached() {
@@ -143,6 +153,8 @@ Component({
       this.sky = null;
       this.cardFocus = null;
       this.skyRect = null;
+      setOverlay("home.note", false);
+      setOverlay("home.add", false);
     },
   },
   pageLifetimes: {
@@ -192,6 +204,7 @@ Component({
     });
     this.ready = true;
     this.loadCards();
+    this.loadMemory();
     this.refreshLesson();
     this.showCachedReading();
     const weather = await this.ensureWeather(false);
@@ -200,6 +213,24 @@ Component({
       return;
     }
     await this.refreshReading(weather);
+  },
+
+  async loadMemory() {
+    const summary = await app.call("memorySummary");
+    if (!summary.ok) return;
+    const cover = summary.latestPhoto
+      ? await loader.resolve(summary.latestPhoto.digest, "thumb", summary.latestPhoto.thumbUrl)
+      : "";
+    this.setData({
+      memory: {
+        albumCover: cover || "",
+        albumMeta: summary.photoCount ? `${summary.photoCount} 张 · ${summary.cityCount} 个地方` : "还没有照片",
+        albumSub: summary.latestPhoto && summary.latestPhoto.takenAt ? `最近 ${summary.latestPhoto.takenAt}` : "点这里上传第一张",
+        footMeta: summary.cityCount ? `${summary.cityCount} 个城市 · ${summary.tripCount} 次旅行` : "还没有足迹",
+        reviewMeta: summary.photoCount ? `${summary.photoCount} 张照片 · ${summary.cityCount} 个城市` : "还没有照片和足迹",
+        reviewYear: String(summary.reviewYear || ""),
+      },
+    });
   },
 
   showCachedReading() {
@@ -376,6 +407,11 @@ Component({
     (session.schedules || []).forEach((item) => {
       if (item.date >= today && item.date <= end) items.push({ date: item.date, title: item.title });
     });
+    (session.capsules || []).forEach((item) => {
+      if (item.openAt >= today && item.openAt <= end) {
+        items.push({ date: item.openAt, title: `时光胶囊「${item.title}」可以开启` });
+      }
+    });
     festivals.nextOffDays(today, end).forEach((item) => {
       if (item.type === "workday") {
         items.push({ date: item.date, title: `${item.name}调休上班` });
@@ -393,6 +429,21 @@ Component({
   openCalendar() {
     if (this.data.editing) return;
     this.triggerEvent("jumpto", { index: 1 });
+  },
+
+  openAlbum() {
+    if (this.data.editing) return;
+    wx.navigateTo({ url: "/pages/album/index" });
+  },
+
+  openFootprint() {
+    if (this.data.editing) return;
+    wx.navigateTo({ url: "/pages/footprint/index" });
+  },
+
+  openReview() {
+    if (this.data.editing) return;
+    wx.navigateTo({ url: `/pages/review/index?year=${this.data.memory.reviewYear || new Date().getFullYear()}` });
   },
 
   openAsk() {

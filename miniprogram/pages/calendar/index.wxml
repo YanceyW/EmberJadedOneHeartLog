@@ -96,7 +96,7 @@
     <view class="pop-item {{menuStep >= 4 ? 'show' : ''}}" bindtap="startSchedule"><view class="pop-icon bell"></view><text>日程提醒</text></view>
   </view>
   <view class="mask" wx:if="{{sheet === 'period' || sheet === 'anniversary' || sheet === 'birthday' || sheet === 'schedule' || sheet === 'detail'}}" bindtap="closeSheet">
-    <view class="sheet" wx:if="{{sheet === 'detail'}}" style="padding-bottom: {{tabClearance}}px;" catchtap="noop">
+    <view class="sheet" wx:if="{{sheet === 'detail'}}" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
       <view class="detail-head">
         <view class="section-title">{{detailTitle}}</view>
         <view class="tools" wx:if="{{canManage}}">
@@ -106,7 +106,7 @@
       </view>
       <view>{{detailLabel}}</view>
     </view>
-    <view class="sheet" wx:if="{{sheet !== 'detail'}}" style="padding-bottom: {{tabClearance}}px;" catchtap="noop">
+    <view class="sheet" wx:if="{{sheet !== 'detail'}}" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
       <block wx:if="{{sheet === 'period'}}">
         <view class="label">开始日</view>
         <view class="date-line">

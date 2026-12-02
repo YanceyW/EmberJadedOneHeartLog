@@ -1,0 +1,194 @@
+<view class="page">
+  <view class="cover">
+    <image wx:if="{{summary.cover}}" class="cover-img" src="{{summary.cover.thumbUrl}}" mode="aspectFill" />
+    <view wx:else class="cover-fallback"></view>
+    <view class="cover-veil"></view>
+    <view class="cover-copy">
+      <view class="cover-count">{{summary.count}} 张照片</view>
+      <view class="cover-sub">{{summary.cityCount}} 个地方<text wx:if="{{summary.firstDate}}"> · 从 {{summary.firstDate}} 开始</text></view>
+    </view>
+    <view class="cover-add" bindtap="openUpload">上传</view>
+  </view>
+
+  <view class="filter-bar" wx:if="{{filterText}}">
+    <text>{{filterText}}</text>
+    <text class="filter-clear" bindtap="clearFilter">清除</text>
+  </view>
+
+  <view class="tabs">
+    <view class="tab {{tab === 'time' ? 'on' : ''}}" data-tab="time" bindtap="switchTab">时间</view>
+    <view class="tab {{tab === 'place' ? 'on' : ''}}" data-tab="place" bindtap="switchTab">地点</view>
+    <view class="tab {{tab === 'album' ? 'on' : ''}}" data-tab="album" bindtap="switchTab">相册</view>
+    <view class="tab-side" bindtap="createAlbum">+ 新建相册</view>
+  </view>
+
+  <block wx:if="{{tab === 'time'}}">
+    <view class="memory" wx:if="{{memories.length}}">
+      <view class="memory-head">
+        <text class="memory-title">那年今日</text>
+        <text class="muted">{{memories.length}} 张 ›</text>
+      </view>
+      <scroll-view class="memory-strip" scroll-x enhanced show-scrollbar="{{false}}">
+        <image
+          wx:for="{{memories}}"
+          wx:key="id"
+          class="memory-img"
+          src="{{item.thumbUrl}}"
+          mode="aspectFill"
+          data-id="{{item.id}}"
+          bindtap="openViewer"
+        />
+      </scroll-view>
+    </view>
+
+    <view wx:for="{{sections}}" wx:key="key" wx:for-item="section">
+      <view class="month">
+        <text>{{section.label}}</text>
+        <text class="month-count">{{section.items.length}} 张</text>
+      </view>
+      <view class="grid">
+        <view class="cell" wx:for="{{section.items}}" wx:key="id" data-id="{{item.id}}" bindtap="openViewer">
+          <image class="cell-img" src="{{item.thumbUrl}}" mode="aspectFill" lazy-load />
+          <view class="play" wx:if="{{item.kind === 'video'}}">
+            <view class="play-tri"></view>
+          </view>
+          <view class="dur" wx:if="{{item.kind === 'video'}}">{{item.durLabel}}</view>
+          <view class="badge" wx:if="{{item.isOriginal}}">原</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="muted empty" wx:if="{{!sections.length && !loading}}">还没有照片，点右上角「上传」开始</view>
+    <view class="muted more" wx:if="{{hasMore}}">上滑加载更多</view>
+  </block>
+
+  <block wx:elif="{{tab === 'place'}}">
+    <view class="place-grid">
+      <view class="place-card" wx:for="{{places}}" wx:key="city" data-city="{{item.city}}" bindtap="openPlace">
+        <image wx:if="{{item.cover}}" class="place-cover" src="{{item.cover}}" mode="aspectFill" />
+        <view wx:else class="place-cover fallback"></view>
+        <view class="place-name">{{item.city}}</view>
+        <view class="muted">{{item.count}} 张 · 看足迹 ›</view>
+      </view>
+    </view>
+    <view class="muted empty" wx:if="{{!places.length && !loading}}">还没有带地点的照片</view>
+  </block>
+
+  <block wx:else>
+    <view class="album-grid">
+      <view class="album-card" wx:for="{{albums}}" wx:key="id" data-id="{{item.id}}" bindtap="openAlbumDetail">
+        <image wx:if="{{item.coverUrl}}" class="album-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+        <view wx:else class="album-cover fallback"></view>
+        <view class="album-title">{{item.title}}</view>
+        <view class="muted">{{item.count}} 张</view>
+      </view>
+      <view class="album-card" bindtap="createAlbum">
+        <view class="album-cover add-cover">＋</view>
+        <view class="album-title">新建相册</view>
+        <view class="muted">把照片分到一起</view>
+      </view>
+    </view>
+  </block>
+
+  <view class="tail"></view>
+
+  <photo-viewer
+    items="{{viewerItems}}"
+    index="{{viewerIndex}}"
+    show="{{viewerOpen}}"
+    bind:close="closeViewer"
+    bind:delete="deletePhoto"
+  />
+
+  <view class="mask" wx:if="{{uploadOpen}}" bindtap="closeUpload">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head">
+        <view class="sheet-title">上传到相册</view>
+        <view class="sheet-sub">照片最多 9 张；视频最多 1 条，不限时长</view>
+      </view>
+      <scroll-view class="sheet-body" scroll-y>
+        <view class="media-row">
+          <view class="media" wx:for="{{selected}}" wx:key="index">
+            <image class="media-img" src="{{item.src}}" mode="aspectFill" data-index="{{index}}" bindtap="openItemEdit" />
+            <view class="media-date" data-index="{{index}}" bindtap="openItemEdit">{{item.takenAt}}</view>
+            <view class="media-city" wx:if="{{item.placeText}}">{{item.placeText}}</view>
+            <view class="media-del" data-index="{{index}}" catchtap="removeSelected">✕</view>
+            <view class="media-badge" wx:if="{{item.kind === 'video'}}">视频</view>
+            <view class="media-badge auto" wx:elif="{{item.dateAuto || item.placeAuto}}">自动</view>
+          </view>
+          <view class="media add-media" bindtap="pickMedia" wx:if="{{selected.length < 10}}">＋</view>
+        </view>
+
+        <view class="muted selection-summary" wx:if="{{selectionSummary}}">{{selectionSummary}}</view>
+
+        <view class="item-edit" wx:if="{{editIndex >= 0 && editItem}}">
+          <view class="item-edit-head">第 {{editIndex + 1}} 个 · 单独改</view>
+          <picker mode="date" value="{{editItem.takenAt}}" bindchange="onEditDate">
+            <view class="field">{{editItem.takenAt}}{{editItem.dateAuto ? " · 自动" : ""}}</view>
+          </picker>
+          <view class="field-row">
+            <input class="field grow" value="{{editItem.placeText}}" placeholder="地点" bindinput="onEditPlaceText" />
+            <view class="locate" bindtap="editUseCurrent">当前位置</view>
+          </view>
+          <view class="row">
+            <view class="chip on" bindtap="saveItemEdit">好了</view>
+            <view class="chip" bindtap="cancelItemEdit">取消</view>
+          </view>
+        </view>
+
+        <view class="quality">
+          <text class="q-label">画质</text>
+          <view class="q-chip {{optImage ? 'on' : ''}}" data-key="optImage" bindtap="toggleOption">原图</view>
+          <view class="q-chip {{optVideo ? 'on' : ''}}" data-key="optVideo" bindtap="toggleOption">原视频</view>
+          <text class="q-hint">默认压缩</text>
+        </view>
+
+        <view class="label">默认日期（只补没有拍摄信息的照片）</view>
+        <picker mode="date" value="{{form.date}}" bindchange="onDate">
+          <view class="field">{{form.date}}</view>
+        </picker>
+        <view class="mini-actions">
+          <view class="mini" bindtap="applyAllDate">统一这批日期</view>
+        </view>
+
+        <view class="label">默认地点（有 GPS 的照片会用自己的）</view>
+        <view class="field-row">
+          <input class="field grow" value="{{form.placeText}}" placeholder="选填，比如 大理 · 洱海" bindinput="onPlaceText" />
+          <view class="locate" bindtap="locate">{{placeLoading ? "定位中" : "当前位置"}}</view>
+        </view>
+        <view class="mini-actions">
+          <view class="mini" bindtap="applyAllPlace">统一这批地点</view>
+        </view>
+
+        <view class="label">相册（可多选）</view>
+        <view class="album-picks" wx:if="{{albumOptions.length}}">
+          <view
+            class="chip {{item.selected ? 'on' : ''}}"
+            wx:for="{{albumOptions}}"
+            wx:key="id"
+            data-id="{{item.id}}"
+            bindtap="toggleAlbum"
+          >{{item.title}}</view>
+        </view>
+        <view class="muted" wx:else>还没有相册，可以先不选，或去「相册」里新建。</view>
+
+        <view class="label">谁可以看</view>
+        <view class="row">
+          <view class="chip {{form.visibility === 'both' ? 'on' : ''}}" data-value="both" bindtap="onVisibility">双方可见</view>
+          <view class="chip {{form.visibility === 'self' ? 'on' : ''}}" data-value="self" bindtap="onVisibility">仅自己</view>
+        </view>
+
+        <view class="label">备注</view>
+        <input class="field" value="{{form.caption}}" placeholder="选填，一句这天的话" maxlength="200" bindinput="onCaption" />
+
+        <view class="progress" wx:if="{{uploading}}">
+          <view class="bar" style="width: {{uploadPercent}}%"></view>
+        </view>
+        <view class="muted" wx:if="{{uploading}}">{{uploadLabel}} · {{uploadPercent}}%</view>
+
+        <view class="btn {{uploading ? 'off' : ''}}" bindtap="startUpload">{{uploading ? "上传中…" : "开始上传"}}</view>
+        <view class="muted tip">先传缩略图，再传压缩版；勾了原图/原视频，最后再传原文件。</view>
+      </scroll-view>
+    </view>
+  </view>
+</view>

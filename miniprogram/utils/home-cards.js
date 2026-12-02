@@ -11,6 +11,9 @@ const CARDS = [
   { key: "ai", name: "今日建议", desc: "按生日生成的每日建议" },
   { key: "remind", name: "生活提醒", desc: "没有今日建议时的那条提醒" },
   { key: "next", name: "临近安排", desc: "最近一项日程或纪念日" },
+  { key: "album", name: "相册", desc: "最近的照片和那年今日" },
+  { key: "footprint", name: "足迹", desc: "一起去过的城市" },
+  { key: "review", name: "年度回顾", desc: "这一年的数字和照片" },
 ];
 
 const DEFAULT_ORDER = CARDS.map((item) => item.key);

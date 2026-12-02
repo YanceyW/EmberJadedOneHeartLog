@@ -1,3 +1,5 @@
+@import "styles/base.wxss";
+
 page {
   background: #fff7f4;
   color: #5c463f;
@@ -18,27 +20,6 @@ page {
   padding: 28rpx;
   margin-bottom: 20rpx;
   box-shadow: 0 8rpx 28rpx rgba(227, 154, 168, 0.12);
-}
-
-.title {
-  font-size: 40rpx;
-  font-weight: 600;
-  color: #5c463f;
-}
-
-.muted {
-  color: #a08b84;
-  font-size: 26rpx;
-}
-
-.btn {
-  background: #e9899a;
-  color: #fff;
-  border-radius: 999rpx;
-  font-size: 30rpx;
-  line-height: 80rpx;
-  text-align: center;
-  transition: transform 0.2s ease;
 }
 
 .btn.plain {
