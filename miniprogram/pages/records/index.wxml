@@ -47,7 +47,7 @@
     <view class="card item {{managing && picked[item.key] ? 'picked' : ''}}" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="openRow">
       <view class="pick-dot" wx:if="{{managing}}">{{picked[item.key] ? '✓' : ''}}</view>
       <view class="item-body">
-        <view class="kind" wx:if="{{sortMode !== 'type'}}">{{item.kindName}}</view>
+        <view class="kind" wx:if="{{sortMode !== 'type' && !item.hideKind}}">{{item.kindName}}</view>
         <view class="name">{{item.title}}</view>
         <view class="muted">{{item.label}}</view>
       </view>
@@ -78,7 +78,7 @@
   <view class="mask" wx:if="{{sheet}}" bindtap="closeSheet">
     <view class="sheet" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
       <view class="detail-head">
-        <view class="section-title">{{sheet === 'birthday' ? '生日' : sheet === 'anniversary' ? '纪念日' : sheet === 'period' ? '经期' : sheet === 'wish' ? '心愿' : sheet === 'decision' ? '一起决定' : '日程'}}</view>
+        <view class="section-title">{{sheet === 'birthday' ? '生日' : sheet === 'anniversary' ? '纪念日' : sheet === 'period' ? periodSheetTitle : sheet === 'wish' ? '心愿' : sheet === 'decision' ? '一起决定' : '日程'}}</view>
         <view class="tool danger" wx:if="{{form.id && sheet !== 'decision'}}" bindtap="askDelete">删</view>
       </view>
       <view class="day-photos" wx:if="{{sheetDate}}" bindtap="openDayPhotos">看 {{sheetDate}} 那天的照片 ›</view>

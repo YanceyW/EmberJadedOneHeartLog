@@ -7,7 +7,7 @@ const CARDS = [
   { key: "hello", name: "问候", desc: "问候语和今天的日期" },
   { key: "lesson", name: "今天的课", desc: "现在上什么课、今天还剩几节" },
   { key: "weather", name: "天气", desc: "天气、逐时预报和穿衣建议" },
-  { key: "note", name: "对方的留言", desc: "TA 留给你的一句话" },
+  { key: "note", name: "对方的留言", desc: "TA 最近留的一句话，24 小时后收起" },
   { key: "ai", name: "今日建议", desc: "按生日生成的每日建议" },
   { key: "remind", name: "生活提醒", desc: "没有今日建议时的那条提醒" },
   { key: "next", name: "临近安排", desc: "最近一项日程或纪念日" },

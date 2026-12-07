@@ -459,6 +459,25 @@
   color: #5c463f;
 }
 
+/* 留言过期后只留这一条入口，和卡片列表同一个间距，但明显更轻 */
+.note-slim {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 24rpx;
+  padding-bottom: 24rpx;
+}
+
+.note-slim-text {
+  font-size: 30rpx;
+  color: #a8787f;
+}
+
+.note-slim-caret {
+  font-size: 34rpx;
+  color: #c9a6a6;
+}
+
 .mask {
   position: fixed;
   left: 0;

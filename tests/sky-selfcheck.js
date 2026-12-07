@@ -53,6 +53,11 @@ const noon = skyMoment(new Date(2026, 10, 24, 12, 0), "06:32", "17:45");
   const rain = createCast({ kind: "rain", windy: true, heavy: true, width: 360, height: 700 });
   assert(rain.drops.length === 96, "heavy rain count");
   const drop = rain.drops[0];
+  // 固定放回画面中间再走一步：雨点刚好落到底部会被重置到顶上（那时 y === py），会误判成没动
+  drop.x = 180;
+  drop.px = 180;
+  drop.y = 300;
+  drop.py = 300;
   const fall = drop.vy;
   stepCast(rain, 0.05);
   assert(drop.y !== drop.py, "rain should move");

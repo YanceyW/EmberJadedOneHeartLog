@@ -94,10 +94,13 @@
       </view>
 
       <view class="card note-card" wx:elif="{{card.key === 'note' && noteVisible}}">
-        <view class="section-title" wx:if="{{noteText}}">{{noteFrom}}想对你说</view>
-        <view class="section-title" wx:else>TA 还没有留话</view>
-        <view class="note-body" wx:if="{{noteText}}">{{noteText}}</view>
-        <view class="ask" bindtap="openNote">{{noteText ? '也留一句' : '留一句'}}</view>
+        <view class="section-title">{{noteFrom}}想对你说</view>
+        <view class="note-body">{{noteText}}</view>
+        <view class="ask" bindtap="openNote">也留一句</view>
+      </view>
+      <view class="card note-slim" wx:elif="{{card.key === 'note' && noteMutual}}" bindtap="openNote">
+        <view class="note-slim-text">给 {{noteFrom}} 留一句</view>
+        <view class="note-slim-caret">›</view>
       </view>
 
       <view class="card" wx:elif="{{card.key === 'ai' && aiLines.length}}">
@@ -173,9 +176,9 @@
 
   <view class="mask" wx:if="{{noteOpen}}" bindtap="closeNote">
     <view class="sheet" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
-      <view class="section-title">留一句给 TA</view>
+      <view class="section-title">留一句给 {{noteFrom || 'TA'}}</view>
       <textarea class="field" placeholder-class="field-placeholder" maxlength="80" placeholder="今天也要好好照顾自己。" value="{{noteDraft}}" bindinput="onNoteDraft" />
-      <view class="muted" wx:if="{{subscribeHint}}">这次提醒对方一次，没点允许也能在首页看到</view>
+      <view class="muted" wx:if="{{subscribeHint}}">点「允许」是让微信在 TA 下次留言时提醒你，不允许也能在首页看到</view>
       <view class="btn" bindtap="sendNote">{{noteSending ? '送出中' : '送出'}}</view>
     </view>
   </view>

@@ -479,6 +479,22 @@ Component({
     this.showDate(date);
   },
 
+  /**
+   * 经期标题。男方看的是对象那本记录，标题里写上她的昵称。
+   * @param {boolean} predicted 是否是推算出来的日期
+   * @returns {string} 「嘟嘟的经期」/「预计嘟嘟经期」，自己看自己时退回「经期」/「预测经期」
+   */
+  periodLabel(predicted) {
+    const session = this.session || {};
+    const partner = session.partner;
+    const owner = this.ownerProfile();
+    const name = partner && owner && owner.openid === partner.openid ? String(partner.nickName || "").trim() : "";
+    if (!name) {
+      return predicted ? "预测经期" : "经期";
+    }
+    return predicted ? `预计${name}经期` : `${name}的经期`;
+  },
+
   itemsOn(date) {
     const marks = this.marks();
     const items = [];
@@ -486,9 +502,9 @@ Component({
     const period = (this.session && this.session.periods || []).find((item) => item.startDate <= date && item.endDate >= date);
     if (period) {
       const note = (period.notes || []).find((item) => item.date === date);
-      items.push({ kind: "period", id: period._id, title: "经期", extra: this.noteText(note) });
+      items.push({ kind: "period", id: period._id, title: this.periodLabel(false), extra: this.noteText(note) });
     } else if (marks.predicted.has(date)) {
-      items.push({ kind: "text", id: `predicted-${date}`, title: "预测经期" });
+      items.push({ kind: "text", id: `predicted-${date}`, title: this.periodLabel(true) });
     }
     if (marks.ovulation.has(date)) items.push({ kind: "text", id: `ovulation-${date}`, title: "排卵日，仅供参考" });
     else if (marks.fertile.has(date)) items.push({ kind: "text", id: `fertile-${date}`, title: "易孕期，仅供参考" });

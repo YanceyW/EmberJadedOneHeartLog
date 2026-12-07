@@ -56,6 +56,7 @@ Component({
     sheet: "",
     form: {},
     canSeePeriod: false,
+    periodSheetTitle: "我的经期",
     addOpen: false,
     addTypes: [],
     managing: false,
@@ -142,15 +143,28 @@ Component({
       this.shown = view.shown;
       this.sortMode = view.sortMode;
       const canSeePeriod = !!(result.periods && result.periods.length) || result.canEditPeriod;
+      const periodName = this.periodName();
       this.setData({
         shown: view.shown,
         sortMode: view.sortMode,
         canSeePeriod,
         defaultDate: todayString(),
+        periodSheetTitle: periodName ? `${periodName}的经期` : "我的经期",
         types: TYPES.filter((item) => item.key !== "period" || canSeePeriod),
         addTypes: ADD_TYPES.filter((item) => item.key !== "period" || canSeePeriod),
       });
       this.render();
+    },
+
+    /** 经期记录属于对象时，标题里写上她的昵称。自己看自己返回空串。 */
+    periodName() {
+      const session = this.session || {};
+      const partner = session.partner;
+      const ownerOpenid = session.periodOwnerOpenid || "";
+      if (!partner || !ownerOpenid || ownerOpenid !== partner.openid) {
+        return "";
+      }
+      return String(partner.nickName || "").trim();
     },
 
     render() {
@@ -190,13 +204,16 @@ Component({
         });
       });
       if ((this.session.periods || []).length) {
+        const periodName = this.periodName();
         (this.session.periods || []).forEach((item) => {
           rows.push({
             id: item._id,
             kind: "period",
             kindName: "经期",
+            // 标题里已经有「经期」了，不再重复显示那枚小标签
+            hideKind: true,
             date: item.startDate,
-            title: "经期",
+            title: periodName ? `${periodName}的经期` : "我的经期",
             label: `${displayDate(item.startDate)} 至 ${displayDate(item.endDate)}`,
           });
         });

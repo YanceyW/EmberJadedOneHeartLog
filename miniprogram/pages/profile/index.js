@@ -39,6 +39,7 @@ Page({
     region: ["北京市", "北京市", "东城区"],
     today: todayString(),
     partnerText: "选择对象",
+    partnerName: "TA",
     hasPartner: false,
     partnerTitle: "",
     roleOptions: ["男友", "未婚夫", "丈夫", "女友", "未婚妻", "妻子"],
@@ -63,6 +64,10 @@ Page({
     const user = result.user;
     const partner = result.partner;
     this.periods = result.periods || [];
+    // 经期记在女方名下：男方这边看到的是对象那本，周期也要按她的算
+    this.partnerGender = (partner && partner.gender) || "";
+    const usePartnerCycle = user.gender === "male" && result.mutual && partner && partner.gender === "female";
+    const ownerCycle = usePartnerCycle ? partner.cycleLength : user.cycleLength;
     let partnerText = "选择对象";
     if (partner && result.mutual) {
       partnerText = `已和 ${partner.nickName || "未命名"} 互为对象`;
@@ -85,11 +90,12 @@ Page({
       partnerCycleLength: partner ? partner.cycleLength : 28,
       partnerPeriodLength: partner ? partner.periodLength : 5,
       partnerText,
+      partnerName: (partner && String(partner.nickName || "").trim()) || "TA",
       hasPartner: !!partner,
       partnerTitle: roleOptions.indexOf(user.partnerTitle) >= 0 ? user.partnerTitle : "",
       roleOptions,
       periodRemind: normalizeRemind(user.periodRemind),
-      periodNext: this.nextPeriodDate(result.periods, user.cycleLength),
+      periodNext: this.nextPeriodDate(result.periods, ownerCycle),
       mutual: !!result.mutual,
       togetherSince: user.togetherSince || "",
       avatarFileID: user.avatarFileID || "",
@@ -132,7 +138,16 @@ Page({
 
   onGender(event) {
     const gender = event.currentTarget.dataset.gender;
-    this.setData({ gender, showOwnCycle: gender === "female" });
+    // 性别一换，两套周期输入框要跟着换，经期的目标日也要按新的归属人重算
+    const showOwnCycle = gender === "female";
+    const showPartnerCycle = gender === "male" && this.data.mutual && this.partnerGender === "female";
+    const cycle = showPartnerCycle ? this.data.partnerCycleLength : this.data.cycleLength;
+    this.setData({
+      gender,
+      showOwnCycle,
+      showPartnerCycle,
+      periodNext: this.nextPeriodDate(this.periods, cycle),
+    });
   },
 
   onCycle(event) {
@@ -145,7 +160,12 @@ Page({
   },
 
   onPartnerCycle(event) {
-    this.setData({ partnerCycleLength: event.detail.value });
+    const partnerCycleLength = event.detail.value;
+    // 男方看到的就是对象那本记录，「提前几天」要按她的周期重算
+    this.setData({
+      partnerCycleLength,
+      periodNext: this.nextPeriodDate(this.periods, partnerCycleLength),
+    });
   },
 
   onPartnerPeriod(event) {

@@ -90,6 +90,7 @@ Component({
     tabClearance: 120,
     sheetInset: getSheetInset(),
     noteVisible: false,
+    noteMutual: false,
     noteText: "",
     noteFrom: "",
     noteOpen: false,
@@ -155,6 +156,7 @@ Component({
       this.sky = null;
       this.cardFocus = null;
       this.skyRect = null;
+      this.clearNoteTimer();
       setOverlay("home.note", false);
       setOverlay("home.add", false);
     },
@@ -249,21 +251,50 @@ Component({
     }
   },
 
-  async loadNote(session) {
+  /**
+   * 对方留给我的留言。只有 24 小时以内的内容才展开，过期后只在原位留一条写留言的入口。
+   * @param {object} session app.loadSession() 的结果
+   * @param {boolean} [force] 跳过 1 秒内的重复请求
+   */
+  async loadNote(session, force) {
     if (!session || !session.mutual) {
-      this.setData({ noteVisible: false, noteText: "", noteFrom: "" });
+      this.clearNoteTimer();
+      this.setData({ noteVisible: false, noteMutual: false, noteText: "", noteFrom: "" });
       return;
     }
+    if (!force && Date.now() - (this.noteAt || 0) < 1000) {
+      return;
+    }
+    this.noteAt = Date.now();
     const note = await app.call("partnerNote");
-    if (!note.ok || !note.visible) {
-      this.setData({ noteVisible: false });
+    const from = note.fromName || (session.partner && session.partner.nickName) || "TA";
+    const shown = !!(note.ok && note.visible);
+    this.setData({
+      noteMutual: true,
+      noteVisible: shown,
+      noteText: shown ? note.text || "" : "",
+      noteFrom: from,
+    });
+    this.scheduleNoteExpiry(shown ? note.expiresInMs : 0);
+  },
+
+  /** 到点就收起内容，不用等下次进页面；定时器上限是 2^31-1 毫秒，留个兜底。 */
+  scheduleNoteExpiry(ms) {
+    this.clearNoteTimer();
+    if (!ms || ms <= 0) {
       return;
     }
-    this.setData({
-      noteVisible: true,
-      noteText: note.text || "",
-      noteFrom: note.fromName || "TA",
-    });
+    this.noteTimer = setTimeout(() => {
+      this.noteTimer = null;
+      this.setData({ noteVisible: false, noteText: "" });
+    }, Math.min(ms, 2147483000));
+  },
+
+  clearNoteTimer() {
+    if (this.noteTimer) {
+      clearTimeout(this.noteTimer);
+      this.noteTimer = null;
+    }
   },
 
   openNote() {
@@ -310,7 +341,8 @@ Component({
       return;
     }
     this.setData({ noteOpen: false });
-    wx.showToast({ title: "已送到对方首页", icon: "none" });
+    // 推送只是提醒：对方没攒额度时也算送到了
+    wx.showToast({ title: result.notified ? "已送到，也提醒了 TA" : "已送到对方首页", icon: "none" });
   },
 
   async refreshLists() {
@@ -325,6 +357,8 @@ Component({
       nextText,
       nextItems: this.nextRows(),
     });
+    // 从别的标签滑回来时也要看得到对方刚留的话
+    await this.loadNote(result);
   },
 
   /** 「临近」卡片的行：标题 + 日期 + 还有几天。 */
@@ -382,10 +416,13 @@ Component({
     }
     const strong = days === 0 || days === 1 || days === 2 || days === 3 || days === 7;
     if (!strong) {
-      return `预计 ${displayDate(marks.predictedStart)} 开始，仅供参考`;
+      return usePartner
+        ? `预计${owner.nickName || "TA"}经期在 ${displayDate(marks.predictedStart)}，仅供参考`
+        : `预计 ${displayDate(marks.predictedStart)} 开始，仅供参考`;
     }
     if (usePartner) {
-      return days === 0 ? "今天可以多关心 TA" : `大约还有 ${days} 天，这几天可以多关心 TA`;
+      const who = owner.nickName || "TA";
+      return days === 0 ? `今天可以多关心${who}` : `大约还有 ${days} 天，这几天可以多关心${who}`;
     }
     if (days === 0) return "今天前后，记得多照顾一下自己";
     if (days === 1) return "明天前后要多留意身体";

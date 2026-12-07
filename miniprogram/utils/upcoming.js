@@ -26,6 +26,20 @@ const ORDER = {
 };
 
 /**
+ * 经期标题。男方看到的是对象那本记录，标题里写上她的昵称，才看得懂在说谁。
+ * @param {object} session app.loadSession() 的结果
+ * @returns {string} 「预计嘟嘟经期」或「预计经期开始」
+ */
+function periodTitle(session) {
+  const data = session || {};
+  const user = data.user || {};
+  const partner = data.partner;
+  const usePartner = user.gender === "male" && data.mutual && partner && partner.gender === "female";
+  const name = usePartner ? String(partner.nickName || "").trim() : "";
+  return name ? `预计${name}经期` : "预计经期开始";
+}
+
+/**
  * @param {object} session app.loadSession() 的结果
  * @param {object} marks buildMarks() 的结果，用来拿预测经期
  * @param {string} [today] 默认今天
@@ -39,7 +53,7 @@ function build(session, marks, today, days) {
   const data = session || {};
 
   if (marks && marks.predictedStart && marks.predictedStart >= from && marks.predictedStart <= end) {
-    items.push({ id: "period", kind: "period", date: marks.predictedStart, title: "预计经期开始" });
+    items.push({ id: "period", kind: "period", date: marks.predictedStart, title: periodTitle(data) });
   }
 
   (data.anniversaries || []).forEach((item) => {
@@ -162,4 +176,5 @@ module.exports = {
   build,
   totalDays,
   line,
+  periodTitle,
 };

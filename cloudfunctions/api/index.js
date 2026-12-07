@@ -2433,21 +2433,50 @@ async function mutualPair(openid) {
   return { user, partner };
 }
 
+/** 留言在首页展示的时长。过了这个时间只留写留言入口，不再显示内容。 */
+const NOTE_TTL = 24 * 60 * 60 * 1000;
+
+/**
+ * 我和对方之间最近的那条留言。
+ * 正常走数据库排序；万一某个环境拒绝带 orderBy 的复合查询，就退回逐条取再排序。
+ */
+async function latestNoteBetween(toOpenid, fromOpenid) {
+  const base = () => db.collection("notes").where({ toOpenid, fromOpenid });
+  try {
+    const found = await base().orderBy("createdAt", "desc").limit(1).get();
+    return found.data[0] || null;
+  } catch (error) {
+    console.warn("留言排序查询退回内存排序", error);
+    const found = await base().limit(50).get();
+    return (found.data || []).slice().sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0))[0] || null;
+  }
+}
+
+/**
+ * 对方留给我的最新一条留言。
+ * 留言按条追加，不覆盖历史；首页只看最新一条，且只展示 24 小时以内的话。
+ * @param {string} openid 当前用户
+ * @returns {Promise<object>} visible 是否展示内容、hasNote 是否有过留言、expiresInMs 距收起还有多久
+ */
 async function partnerNote(openid) {
   const pair = await mutualPair(openid);
   if (!pair) {
-    return { ok: true, visible: false, text: "", fromName: "" };
+    return { ok: true, visible: false, hasNote: false, text: "", fromName: "TA", createdAt: 0, expiresInMs: 0 };
   }
-  const found = await db.collection("notes").where({
-    toOpenid: openid,
-    fromOpenid: pair.partner.openid,
-  }).limit(1).get();
-  const note = found.data[0];
+  const fromName = pair.partner.nickName || "TA";
+  const note = await latestNoteBetween(openid, pair.partner.openid);
+  const createdAt = (note && (note.createdAt || note.updatedAt)) || 0;
+  // 用剩余时长而不是绝对时间比较，手机时钟不准也不会提前收起
+  const left = createdAt ? createdAt + NOTE_TTL - Date.now() : 0;
+  const fresh = !!(note && note.text && left > 0);
   return {
     ok: true,
-    visible: true,
-    text: note && note.text ? note.text : "",
-    fromName: pair.partner.nickName || "TA",
+    visible: fresh,
+    hasNote: !!note,
+    text: fresh ? String(note.text) : "",
+    fromName,
+    createdAt,
+    expiresInMs: fresh ? left : 0,
   };
 }
 
@@ -3025,6 +3054,11 @@ async function inspectTemplates() {
   };
 }
 
+/**
+ * 发一句留言给对方。
+ * 每句话单独存一条，不覆盖历史：首页只显示最新一条，历史留在时间轴和年度回顾里。
+ * 推送只是提醒，不是送达的前提——对方没攒额度就跳过，写库成功就算送到了。
+ */
 async function sendNote(openid, text) {
   const pair = await mutualPair(openid);
   if (!pair) {
@@ -3034,33 +3068,31 @@ async function sendNote(openid, text) {
   if (!clean) {
     throw new Error("先写一句");
   }
-  const existing = await db.collection("notes").where({
-    fromOpenid: openid,
-    toOpenid: pair.partner.openid,
-  }).limit(1).get();
-  if (existing.data[0]) {
-    await db.collection("notes").doc(existing.data[0]._id).update({
-      data: { text: clean, updatedAt: Date.now() },
-    });
-  } else {
-    await db.collection("notes").add({
-      data: {
-        fromOpenid: openid,
-        toOpenid: pair.partner.openid,
-        text: clean,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      },
-    });
-  }
-  const clock = shanghaiClock().slice(-5);
-  await pushTo([pair.partner.openid], "note", {
-    from: pair.user.nickName || "TA",
-    text: clean,
-    clock,
-    dateTime: `${todayShanghai()} ${clock}`,
+  const now = Date.now();
+  await db.collection("notes").add({
+    data: {
+      fromOpenid: openid,
+      toOpenid: pair.partner.openid,
+      text: clean,
+      createdAt: now,
+      updatedAt: now,
+    },
   });
-  return { ok: true };
+  let notified = false;
+  try {
+    const clock = shanghaiClock().slice(-5);
+    const pushed = await pushTo([pair.partner.openid], "note", {
+      from: pair.user.nickName || "TA",
+      text: clean,
+      clock,
+      dateTime: `${todayShanghai()} ${clock}`,
+    });
+    notified = pushed.sent > 0;
+  } catch (error) {
+    // 推送出问题不影响留言本身，别让用户以为没送出去
+    console.error("留言推送失败，留言已保存", error);
+  }
+  return { ok: true, notified };
 }
 
 function todayShanghai() {
@@ -3280,10 +3312,19 @@ async function tickPeriods(today, hour, minute, stat) {
       continue;
     }
     const countdown = diffDays(today, predicted);
+    // 男方收到的是对象那本记录，文案里带上她的昵称，读起来才知道在说谁
+    const ownerName = owner.openid !== user.openid ? owner.nickName || "TA" : "";
+    const tip = ownerName
+      ? countdown > 0
+        ? `${ownerName}的经期还有 ${countdown} 天，多喝热水`
+        : `${ownerName}的经期就是今天，多喝热水`
+      : countdown > 0
+        ? `还有 ${countdown} 天，多喝热水，别着凉`
+        : "就是今天，多喝热水，别着凉";
     const pushed = await pushTo([user.openid], "period", {
       date: predicted,
       countdown,
-      tip: countdown > 0 ? `还有 ${countdown} 天，多喝热水，别着凉` : "就是今天，多喝热水，别着凉",
+      tip,
       last: starts[starts.length - 1],
     });
     if (pushed.sent > 0) {
@@ -5356,7 +5397,7 @@ async function listTimeline(openid, event) {
     db.collection("footprints").where(scope).orderBy("startDate", "desc").limit(60).get(),
     db.collection("anniversaries").where(scope).limit(60).get(),
     db.collection("capsules").where(scope).limit(60).get(),
-    db.collection("notes").where(_.or([{ fromOpenid: openid }, { toOpenid: openid }])).limit(60).get(),
+    db.collection("notes").where(_.or([{ fromOpenid: openid }, { toOpenid: openid }])).limit(200).get(),
     db.collection("wishes").where(scope).limit(60).get(),
   ]);
   const urls = await tempUrlMap(photoRes.data.map((doc) => versionFileID(doc, "thumb")).concat(footRes.data.map((doc) => doc.coverFileID)));
@@ -5434,7 +5475,12 @@ async function listTimeline(openid, event) {
       link: { page: "/pages/capsule/index", params: { id: doc._id } },
     });
   });
-  noteRes.data.forEach((doc) => {
+  // 留言按条追加，条数会越来越多：先在内存里挑出最近的 60 条，时间轴才不会被旧话挤满
+  noteRes.data
+    .slice()
+    .sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0))
+    .slice(0, 60)
+    .forEach((doc) => {
     const created = doc.createdAt ? new Date(doc.createdAt) : null;
     const date = created ? `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}` : "";
     const fromName = timelineName(doc.fromOpenid, openid, ctx);
@@ -5535,6 +5581,9 @@ async function annualReview(openid, event) {
   const end = `${year}-12-31`;
   const prevStart = `${year - 1}-01-01`;
   const prevEnd = `${year - 1}-12-31`;
+  // 留言的时间戳是毫秒，用东八区的年初到年末圈定这一年，避免云函数按 UTC 算错边界
+  const noteStart = Date.parse(`${start}T00:00:00+08:00`);
+  const noteEnd = Date.parse(`${end}T23:59:59.999+08:00`);
   const [photoRes, footRes, allFootRes, tripRes, scheduleRes, annRes, birthdayRes, wishRes, decisionRes, capsuleRes, noteRes, prevPhotoRes, prevScheduleRes, prevWishRes] = await Promise.all([
     db.collection("photos").where(_.and([scope, { takenAt: _.gte(start).and(_.lte(end)) }])).orderBy("takenAt", "asc").limit(500).get(),
     db.collection("footprints").where(_.and([scope, { startDate: _.gte(start).and(_.lte(end)) }])).limit(200).get(),
@@ -5546,7 +5595,10 @@ async function annualReview(openid, event) {
     db.collection("wishes").where(scope).limit(200).get(),
     db.collection("decisions").where(scope).limit(200).get(),
     db.collection("capsules").where(scope).limit(100).get(),
-    db.collection("notes").where(_.or([{ fromOpenid: openid }, { toOpenid: openid }])).limit(300).get(),
+    db.collection("notes")
+      .where(_.and([_.or([{ fromOpenid: openid }, { toOpenid: openid }]), { createdAt: _.gte(noteStart).and(_.lte(noteEnd)) }]))
+      .limit(500)
+      .get(),
     db.collection("photos").where(_.and([scope, { takenAt: _.gte(prevStart).and(_.lte(prevEnd)) }])).count(),
     db.collection("schedules").where(_.and([scope, { date: _.gte(prevStart).and(_.lte(prevEnd)) }])).count(),
     db.collection("wishes").where(_.and([scope, { status: "done" }, { completedAt: _.gte(prevStart).and(_.lte(prevEnd)) }])).count(),
@@ -5694,17 +5746,18 @@ async function annualReview(openid, event) {
     };
   });
 
+  // 时间戳一律按东八区判断年份：云函数默认跑在 UTC，直接 getFullYear() 会把元旦清晨算到上一年
   const inYear = (stamp) => {
     if (!stamp) return false;
-    const date = new Date(stamp);
-    return date.getFullYear() === year;
+    const text = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric" }).format(new Date(stamp));
+    return Number(text) === year;
   };
   const yearAnniversaries = annRes.data.filter((item) => inYear(item.createdAt));
   const yearBirthdays = birthdayRes.data.filter((item) => inYear(item.createdAt));
   const yearWishes = wishRes.data.filter((item) => inYear(item.createdAt) || String(item.completedAt || "").slice(0, 4) === String(year));
   const yearDecisions = decisionRes.data.filter((item) => inYear(item.createdAt));
   const yearCapsules = capsuleRes.data.filter((item) => inYear(item.createdAt));
-  const yearNotes = noteRes.data.filter((item) => inYear(item.createdAt));
+  const yearNotes = noteRes.data;
   const recordCount =
     scheduleRes.data.length +
     yearAnniversaries.length +
