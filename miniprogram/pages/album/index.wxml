@@ -15,11 +15,18 @@
     <text class="filter-clear" bindtap="clearFilter">清除</text>
   </view>
 
-  <view class="tabs">
+  <!-- 管理模式下整条换成管理头，避免同时出现两套操作 -->
+  <view class="tabs" wx:if="{{!managing}}">
     <view class="tab {{tab === 'time' ? 'on' : ''}}" data-tab="time" bindtap="switchTab">时间</view>
     <view class="tab {{tab === 'place' ? 'on' : ''}}" data-tab="place" bindtap="switchTab">地点</view>
     <view class="tab {{tab === 'album' ? 'on' : ''}}" data-tab="album" bindtap="switchTab">相册</view>
-    <view class="tab-side" bindtap="createAlbum">+ 新建相册</view>
+    <view class="tab-side" wx:if="{{tab === 'time'}}" bindtap="enterManage">管理</view>
+    <view class="tab-side" wx:elif="{{tab === 'album'}}" bindtap="createAlbum">+ 新建</view>
+  </view>
+  <view class="manage-head" wx:else>
+    <view class="mh-cancel" bindtap="exitManage">取消</view>
+    <view class="mh-count">已选 {{pickedCount}} 张</view>
+    <view class="mh-all" bindtap="toggleAll">{{allPicked ? '全不选' : '全选'}}</view>
   </view>
 
   <block wx:if="{{tab === 'time'}}">
@@ -48,34 +55,155 @@
         <text class="month-count">{{section.items.length}} 张</text>
       </view>
       <view class="grid">
-        <view class="cell" wx:for="{{section.items}}" wx:key="id" data-id="{{item.id}}" bindtap="openViewer">
+        <view
+          class="cell {{managing ? 'picking' : ''}} {{picked[item.id] ? 'picked' : ''}}"
+          wx:for="{{section.items}}"
+          wx:key="id"
+          data-id="{{item.id}}"
+          bindtap="onCellTap"
+          catchlongpress="onCellLongpress"
+        >
           <image class="cell-img" src="{{item.thumbUrl}}" mode="aspectFill" lazy-load />
           <view class="play" wx:if="{{item.kind === 'video'}}">
             <view class="play-tri"></view>
           </view>
           <view class="dur" wx:if="{{item.kind === 'video'}}">{{item.durLabel}}</view>
           <view class="badge" wx:if="{{item.isOriginal}}">原</view>
+          <view class="pick-dot" wx:if="{{managing}}">{{picked[item.id] ? '✓' : ''}}</view>
         </view>
       </view>
     </view>
 
     <view class="muted empty" wx:if="{{!sections.length && !loading}}">还没有照片，点右上角「上传」开始</view>
     <view class="muted more" wx:if="{{hasMore}}">上滑加载更多</view>
+    <view class="muted tip" wx:if="{{sections.length && !managing}}">长按照片可以多选：删除、加入相册、保存到手机</view>
   </block>
 
   <block wx:elif="{{tab === 'place'}}">
-    <view class="place-grid">
-      <view class="place-card" wx:for="{{places}}" wx:key="city" data-city="{{item.city}}" bindtap="openPlace">
-        <image wx:if="{{item.cover}}" class="place-cover" src="{{item.cover}}" mode="aspectFill" />
-        <view wx:else class="place-cover fallback"></view>
-        <view class="place-name">{{item.city}}</view>
-        <view class="muted">{{item.count}} 张 · 看足迹 ›</view>
+    <!-- 地图：有坐标的城市都在上面，选中城市用封面当 marker -->
+    <view class="map-wrap" wx:if="{{placeMap.markers.length}}">
+      <map
+        class="place-map"
+        latitude="{{placeMap.latitude}}"
+        longitude="{{placeMap.longitude}}"
+        scale="{{placeMap.scale}}"
+        markers="{{placeMap.markers}}"
+        enable-zoom="{{true}}"
+        enable-scroll="{{true}}"
+        bindmarkertap="onMarkertap"
+      ></map>
+    </view>
+    <view class="map-fallback" wx:elif="{{autoPlace.length}}">
+      <text>这些城市没有坐标，只能按城市看</text>
+    </view>
+
+    <!-- 城市横滑列表，和地图双向同步 -->
+    <scroll-view
+      class="city-strip"
+      scroll-x
+      enhanced
+      show-scrollbar="{{false}}"
+      scroll-into-view="{{activeCityId}}"
+      scroll-with-animation
+      wx:if="{{autoPlace.length}}"
+    >
+      <view
+        class="city-card {{activeCity === item.city ? 'on' : ''}}"
+        wx:for="{{autoPlace}}"
+        wx:key="city"
+        id="city-{{index}}"
+        data-city="{{item.city}}"
+        bindtap="pickCityCard"
+      >
+        <image wx:if="{{item.coverUrl}}" class="city-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+        <view wx:else class="city-cover fallback"></view>
+        <view class="city-name">{{item.city}}</view>
+        <view class="city-count">{{item.count}} 张<text wx:if="{{!item.latitude}}"> · 未定位</text></view>
+      </view>
+    </scroll-view>
+
+    <view class="city-head" wx:if="{{activeCity}}">
+      <text class="city-head-title">{{activeCity}}</text>
+      <view class="city-head-links">
+        <text class="city-head-more" bindtap="openCityFootprint">足迹 ›</text>
+        <text class="city-head-more" bindtap="openCityAlbum">整本相册 ›</text>
       </view>
     </view>
-    <view class="muted empty" wx:if="{{!places.length && !loading}}">还没有带地点的照片</view>
+
+    <view class="grid">
+      <view
+        class="cell"
+        wx:for="{{cityPhotos}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="openCityPhoto"
+      >
+        <image class="cell-img" src="{{item.thumbUrl}}" mode="aspectFill" lazy-load />
+        <view class="play" wx:if="{{item.kind === 'video'}}"><view class="play-tri"></view></view>
+        <view class="dur" wx:if="{{item.kind === 'video'}}">{{item.durLabel}}</view>
+      </view>
+    </view>
+
+    <view class="muted more" wx:if="{{cityHasMore}}">上滑加载更多</view>
+    <view class="muted empty" wx:if="{{!autoPlace.length && !loading}}">
+      还没有带地点的照片。照片本身没记录 GPS 时地点会留空，可以在多选里点「地点」补上。
+    </view>
   </block>
 
   <block wx:else>
+    <!-- 自动相册：时间 / 地点 / 主题，实时算出来的分组 -->
+    <view class="auto-block" wx:if="{{autoTime.length}}">
+      <view class="auto-head">
+        <text class="auto-title">时间</text>
+        <text class="auto-sub">{{autoTime.length}}{{autoTimeHidden ? ' / 共 ' + (autoTime.length + autoTimeHidden) : ''}} 个</text>
+      </view>
+      <scroll-view class="auto-strip" scroll-x enhanced show-scrollbar="{{false}}">
+        <view class="auto-card" wx:for="{{autoTime}}" wx:key="key" data-kind="time" data-key="{{item.key}}" bindtap="openAutoAlbum">
+          <image wx:if="{{item.coverUrl}}" class="auto-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+          <view wx:else class="auto-cover fallback"></view>
+          <view class="auto-name">{{item.title}}</view>
+          <view class="auto-count">{{item.count}} 张</view>
+        </view>
+      </scroll-view>
+      <!-- 月份多的时候先只画一部分，剩下的点这里展开 -->
+      <view class="auto-more" wx:if="{{autoTimeHidden}}" bindtap="showMoreMonths">加载更早的 {{autoTimeHidden}} 个月 ›</view>
+    </view>
+
+    <view class="auto-block" wx:if="{{autoPlace.length}}">
+      <view class="auto-head">
+        <text class="auto-title">地点</text>
+        <text class="auto-sub">{{autoPlace.length}} 个</text>
+      </view>
+      <scroll-view class="auto-strip" scroll-x enhanced show-scrollbar="{{false}}">
+        <view class="auto-card" wx:for="{{autoPlace}}" wx:key="key" data-kind="place" data-key="{{item.key}}" bindtap="openAutoAlbum">
+          <image wx:if="{{item.coverUrl}}" class="auto-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+          <view wx:else class="auto-cover fallback"></view>
+          <view class="auto-name">{{item.city}}</view>
+          <view class="auto-count">{{item.count}} 张</view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <view class="auto-block" wx:if="{{autoThemes.length}}">
+      <view class="auto-head">
+        <text class="auto-title">主题</text>
+        <text class="auto-sub">旅程 · 心愿 · 纪念日 · 节日</text>
+      </view>
+      <scroll-view class="auto-strip" scroll-x enhanced show-scrollbar="{{false}}">
+        <view class="auto-card" wx:for="{{autoThemes}}" wx:key="key" data-kind="theme" data-key="{{item.key}}" bindtap="openAutoAlbum">
+          <image wx:if="{{item.coverUrl}}" class="auto-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+          <view wx:else class="auto-cover fallback"></view>
+          <view class="auto-name">{{item.title}}</view>
+          <view class="auto-count">{{item.count}} 张</view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <view class="albums-head">
+      <text class="albums-title">我的相册</text>
+      <view class="sort-entry" bindtap="openSort">排序 · {{sortName}} ▾</view>
+    </view>
+
     <view class="album-grid">
       <view class="album-card" wx:for="{{albums}}" wx:key="id" data-id="{{item.id}}" bindtap="openAlbumDetail">
         <image wx:if="{{item.coverUrl}}" class="album-cover" src="{{item.coverUrl}}" mode="aspectFill" />
@@ -91,32 +219,117 @@
     </view>
   </block>
 
-  <view class="tail"></view>
+  <view class="tail {{managing ? 'with-bar' : ''}}"></view>
+
+  <!-- 多选操作条 -->
+  <view class="manage-bar" wx:if="{{managing}}">
+    <view class="mb-act" bindtap="openAlbumPicker">加入相册</view>
+    <view class="mb-act" bindtap="editPickedPlace">地点</view>
+    <view class="mb-act" bindtap="savePicked">保存</view>
+    <view class="mb-act danger" bindtap="deletePicked">删除</view>
+  </view>
+
+  <!-- 保存进度：自己收起，不需要用户关 -->
+  <view class="hud" wx:if="{{hud.show}}">
+    <view class="hud-line">保存中 {{hud.done}}/{{hud.total}}</view>
+    <view class="hud-track">
+      <view class="hud-bar" style="width: {{hud.total ? hud.done / hud.total * 100 : 0}}%"></view>
+    </view>
+  </view>
 
   <photo-viewer
+    id="albumViewer"
     items="{{viewerItems}}"
     index="{{viewerIndex}}"
     show="{{viewerOpen}}"
     allow-delete="{{true}}"
     bind:close="closeViewer"
     bind:delete="deletePhoto"
+    bind:addalbum="onViewerAddToAlbum"
   />
+
+  <album-picker
+    show="{{pickerOpen}}"
+    title="加入相册"
+    bind:close="closeAlbumPicker"
+    bind:pick="addPickedToAlbum"
+  />
+
+  <fail-sheet
+    show="{{failOpen}}"
+    title="{{failTitle}}"
+    items="{{failItems}}"
+    bind:close="closeFailures"
+    bind:retry="retryFailures"
+  />
+
+  <!-- 排序弹层 -->
+  <view class="mask" wx:if="{{sortOpen}}" bindtap="closeSort">
+    <view class="sheet" catchtap="noop">
+      <view class="sheet-head-row">
+        <view class="sheet-title">相册排序</view>
+        <view class="sheet-close" bindtap="closeSort">✕</view>
+      </view>
+      <view class="mode-row" wx:for="{{sortModes}}" wx:key="key" data-key="{{item.key}}" bindtap="pickSort">
+        <text class="mode-name">{{item.name}}</text>
+        <text class="mode-check" wx:if="{{sortMode === item.key}}">✓</text>
+      </view>
+      <block wx:if="{{sortMode === 'manual'}}">
+        <view class="sort-tip">按住 ☰ 上下拖动，松手就换好位置</view>
+        <scroll-view class="sort-list" scroll-y>
+          <view
+            class="sort-slot {{sortDragIndex === index ? 'dragging' : ''}}"
+            wx:for="{{albums}}"
+            wx:key="id"
+            style="{{sortDragIndex === index ? 'transform: translateY(' + sortDragDy + 'px);' : ''}}"
+          >
+            <view
+              class="sort-grip"
+              data-index="{{index}}"
+              bindtouchstart="sortDragStart"
+              catchtouchmove="sortDragMove"
+              bindtouchend="sortDragEnd"
+              bindtouchcancel="sortDragEnd"
+            >☰</view>
+            <text class="sort-name">{{item.title}}</text>
+            <text class="sort-num">{{item.count}} 张</text>
+          </view>
+          <view class="muted empty-mini" wx:if="{{!albums.length}}">还没有相册</view>
+        </scroll-view>
+      </block>
+    </view>
+  </view>
 
   <view class="mask" wx:if="{{uploadOpen}}" bindtap="closeUpload">
     <view class="sheet" catchtap="noop">
-      <view class="sheet-head">
+      <!-- 标题行右侧一直显示总进度：选了几张 / 传到第几张 -->
+      <view class="sheet-head-row">
         <view class="sheet-title">上传到相册</view>
-        <view class="sheet-sub">照片最多 9 张；视频最多 1 条，相册里的视频不限时长</view>
+        <view class="sheet-count {{uploading ? 'on' : ''}}">
+          {{uploading ? uploadIndex + '/' + uploadTotal : countText}}
+        </view>
       </view>
+
+      <!-- 进度条固定在标题下面，滚表单也不会被顶走 -->
+      <view class="progress" wx:if="{{uploading}}">
+        <view class="bar" style="width: {{uploadPercent}}%"></view>
+      </view>
+      <view class="progress-text" wx:if="{{uploading}}">{{uploadLabel}} · {{uploadPercent}}%</view>
+
       <scroll-view class="sheet-body" scroll-y>
+        <view class="sheet-sub" wx:if="{{!uploading}}">照片最多 9 张；视频最多 1 条，相册里的视频不限时长</view>
+
         <view class="media-row">
           <view class="media" wx:for="{{selected}}" wx:key="src">
             <image class="media-img" src="{{item.src}}" mode="aspectFill" data-index="{{index}}" bindtap="openItemEdit" />
             <view class="media-date" data-index="{{index}}" bindtap="openItemEdit">{{item.takenAt}}</view>
             <view class="media-city" wx:if="{{item.placeText}}">{{item.placeText}}</view>
+            <view class="media-city warn" wx:else>没有拍摄地</view>
             <view class="media-del" data-index="{{index}}" catchtap="removeSelected">✕</view>
             <view class="media-badge" wx:if="{{item.kind === 'video'}}">视频</view>
-            <view class="media-badge auto" wx:elif="{{item.dateAuto || item.placeAuto}}">自动</view>
+            <view class="media-badge auto" wx:elif="{{item.placeSource === 'exif'}}">拍摄地</view>
+            <view class="media-badge auto" wx:elif="{{item.placeSource === 'current'}}">当前位置</view>
+            <view class="media-badge auto" wx:elif="{{item.dateAuto}}">自动</view>
           </view>
           <view class="media add-media" bindtap="pickMedia" wx:if="{{selected.length < 10}}">＋</view>
         </view>
@@ -137,10 +350,9 @@
         </view>
 
         <view class="quality">
-          <text class="q-label">画质</text>
-          <view class="q-chip {{optImage ? 'on' : ''}}" data-key="optImage" bindtap="toggleOption">原图</view>
-          <view class="q-chip {{optVideo ? 'on' : ''}}" data-key="optVideo" bindtap="toggleOption">原视频</view>
-          <text class="q-hint">默认压缩</text>
+          <text class="q-label">原文件</text>
+          <view class="q-chip {{optOriginal ? 'on' : ''}}" data-key="optOriginal" bindtap="toggleOption">存原图/原视频</view>
+          <text class="q-hint">关掉只存压缩版，省云空间</text>
         </view>
 
         <view class="label">默认日期（只补没有拍摄信息的照片）</view>
@@ -149,12 +361,16 @@
           <view class="mini" bindtap="applyAllDate">统一这批日期</view>
         </view>
 
-        <view class="label">默认地点（有 GPS 的照片会用自己的）</view>
+        <view class="label">地点</view>
+        <view class="place-tip" wx:if="{{missingPlace}}">
+          有 {{missingPlace}} 张照片没带拍摄地点（照片本身没记录 GPS）。需要的话可以补上，不补就留空。
+        </view>
         <view class="field-row">
           <input class="field grow" value="{{form.placeText}}" placeholder="选填，比如 大理 · 洱海" bindinput="onPlaceText" />
           <view class="locate" bindtap="locate">{{placeLoading ? "定位中" : "当前位置"}}</view>
         </view>
         <view class="mini-actions">
+          <view class="mini" wx:if="{{missingPlace}}" bindtap="fillMissingWithCurrent">没地点的那几张用当前位置</view>
           <view class="mini" bindtap="applyAllPlace">统一这批地点</view>
         </view>
 
@@ -179,12 +395,9 @@
         <view class="label">备注</view>
         <input class="field" value="{{form.caption}}" placeholder="选填，一句这天的话" maxlength="200" bindinput="onCaption" />
 
-        <view class="progress" wx:if="{{uploading}}">
-          <view class="bar" style="width: {{uploadPercent}}%"></view>
+        <view class="btn {{uploading ? 'off' : ''}}" bindtap="startUpload">
+          {{uploading ? "上传中…" : "开始上传"}}
         </view>
-        <view class="muted" wx:if="{{uploading}}">{{uploadLabel}} · {{uploadPercent}}%</view>
-
-        <view class="btn {{uploading ? 'off' : ''}}" bindtap="startUpload">{{uploading ? "上传中…" : "开始上传"}}</view>
         <view class="muted tip">先传缩略图，再传压缩版；勾了原图/原视频，最后再传原文件。</view>
       </scroll-view>
     </view>

@@ -1,0 +1,225 @@
+/**
+ * 相册页「相册」标签的样式：自动相册（时间 / 地点 / 主题）+ 我的相册 + 排序弹层。
+ * 由 index.wxss 用 @import 引入，别单独在 json 里配。
+ */
+
+/* ---------------- 自动相册 ---------------- */
+
+.auto-block {
+  margin-bottom: 6rpx;
+}
+
+.auto-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 18rpx 32rpx 10rpx;
+}
+
+.auto-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #5c463f;
+}
+
+.auto-sub {
+  font-size: 19rpx;
+  color: #a08c85;
+}
+
+.auto-strip {
+  white-space: nowrap;
+  padding: 0 20rpx;
+}
+
+.auto-card {
+  display: inline-block;
+  vertical-align: top;
+  width: 190rpx;
+  margin: 0 12rpx 6rpx 0;
+  white-space: normal;
+}
+
+.auto-cover {
+  width: 190rpx;
+  height: 190rpx;
+  border-radius: 18rpx;
+  display: block;
+  background: #f3e3e0;
+}
+
+.auto-cover.fallback {
+  background: linear-gradient(160deg, #ffe7ee, #f7c6d2);
+}
+
+.auto-name {
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: #5c463f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auto-count {
+  font-size: 19rpx;
+  color: #7f6b64;
+}
+
+/* 「加载更早的 N 个月」：只展开渲染，不再请求网络 */
+.auto-more {
+  margin: 6rpx 32rpx 4rpx;
+  padding: 12rpx 0;
+  border-radius: 999rpx;
+  background: #fdf1ee;
+  color: #b06b76;
+  font-size: 21rpx;
+  text-align: center;
+}
+
+/* ---------------- 我的相册 ---------------- */
+
+.albums-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 32rpx 10rpx;
+}
+
+.albums-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #5c463f;
+}
+
+.sort-entry {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: #fdf1ee;
+  color: #b06b76;
+  font-size: 21rpx;
+}
+
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18rpx;
+  padding: 8rpx 32rpx 40rpx;
+}
+
+.album-card {
+  overflow: hidden;
+  border-radius: 22rpx;
+  background: #fffaf8;
+  box-shadow: 0 8rpx 20rpx rgba(227, 154, 168, 0.1);
+  padding-bottom: 16rpx;
+}
+
+.album-cover {
+  width: 100%;
+  height: 210rpx;
+  display: block;
+  background: #f3e3e0;
+}
+
+.album-cover.fallback {
+  background: linear-gradient(160deg, #ffe7ee, #f7c6d2);
+}
+
+.album-cover.add-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 54rpx;
+  color: #b8566a;
+  background: #fdf1ee;
+}
+
+.album-title {
+  padding: 12rpx 16rpx 2rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #5c463f;
+}
+
+.album-card .muted {
+  padding: 0 16rpx;
+  font-size: 20rpx;
+}
+
+/* ---------------- 排序弹层 ---------------- */
+
+.mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22rpx 8rpx;
+  border-bottom: 1rpx solid #f6e9e5;
+}
+
+.mode-name {
+  font-size: 27rpx;
+  color: #5c463f;
+}
+
+.mode-check {
+  color: #e9899a;
+  font-size: 28rpx;
+}
+
+.sort-tip {
+  margin: 14rpx 0 8rpx;
+  font-size: 20rpx;
+  color: #7f6b64;
+}
+
+.sort-list {
+  max-height: 46vh;
+}
+
+.sort-slot {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 12rpx;
+  border-radius: 16rpx;
+  background: #fffaf8;
+  margin-bottom: 8rpx;
+}
+
+.sort-slot.dragging {
+  background: #fdeff2;
+  box-shadow: 0 10rpx 24rpx rgba(227, 154, 168, 0.3);
+  z-index: 5;
+  position: relative;
+}
+
+.sort-grip {
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  text-align: center;
+  color: #b06b76;
+  font-size: 26rpx;
+}
+
+.sort-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 26rpx;
+  color: #5c463f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sort-num {
+  font-size: 20rpx;
+  color: #7f6b64;
+}
+
+.empty-mini {
+  padding: 30rpx 0;
+  text-align: center;
+  font-size: 21rpx;
+}

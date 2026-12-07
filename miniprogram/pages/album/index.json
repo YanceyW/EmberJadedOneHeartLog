@@ -3,6 +3,8 @@
   "enablePullDownRefresh": true,
   "usingComponents": {
     "date-picker": "/components/date-picker/index",
-    "photo-viewer": "/components/photo-viewer/index"
+    "photo-viewer": "/components/photo-viewer/index",
+    "album-picker": "/components/album-picker/index",
+    "fail-sheet": "/components/fail-sheet/index"
   }
 }

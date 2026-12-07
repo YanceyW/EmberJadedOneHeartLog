@@ -1,0 +1,266 @@
+/**
+ * 相册页上传面板的样式（选图缩略图、原文件开关、日期地点、相册多选、进度条）。
+ * 由 index.wxss 用 @import 引入，别单独在 json 里配。
+ */
+
+.media-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+
+.media {
+  position: relative;
+  width: 140rpx;
+  height: 140rpx;
+  border-radius: 16rpx;
+  overflow: hidden;
+  background: #f3e3e0;
+}
+
+.media-img {
+  width: 100%;
+  height: 100%;
+}
+
+.media-del {
+  position: absolute;
+  right: 4rpx;
+  top: 4rpx;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 50%;
+  background: rgba(30, 22, 26, 0.6);
+  color: #fff;
+  font-size: 20rpx;
+  line-height: 34rpx;
+  text-align: center;
+}
+
+.media-badge {
+  position: absolute;
+  left: 6rpx;
+  bottom: 6rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: rgba(233, 137, 154, 0.9);
+  color: #fff;
+  font-size: 17rpx;
+}
+
+.media-badge.auto {
+  background: rgba(43, 37, 54, 0.55);
+}
+
+/* 缩略图底部两行：日期在上、地点在下 */
+.media-date {
+  position: absolute;
+  left: 6rpx;
+  right: 6rpx;
+  bottom: 28rpx;
+  padding: 2rpx 8rpx;
+  border-radius: 8rpx;
+  background: rgba(43, 37, 54, 0.6);
+  color: #fff4e4;
+  font-size: 18rpx;
+  text-align: center;
+}
+
+.media-city {
+  position: absolute;
+  left: 6rpx;
+  right: 6rpx;
+  bottom: 4rpx;
+  overflow: hidden;
+  color: #fff4e4;
+  font-size: 17rpx;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 没有拍摄地点的那几张，缩略图上直接标出来 */
+.media-city.warn {
+  color: #ffd0d6;
+}
+
+.place-tip {
+  margin-bottom: 10rpx;
+  padding: 12rpx 18rpx;
+  border-radius: 14rpx;
+  background: #fff1f3;
+  color: #b0566a;
+  font-size: 20rpx;
+  line-height: 1.5;
+}
+
+.add-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 46rpx;
+  color: #b8566a;
+  background: #fdf1ee;
+}
+
+/* 原文件开关：一个 chip + 一句说明，默认开着 */
+.quality {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8rpx 12rpx;
+  margin-bottom: 16rpx;
+}
+
+.q-label {
+  font-size: 22rpx;
+  color: #7f6b64;
+}
+
+.q-chip {
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background: #fdf1ee;
+  color: #8a3d48;
+  font-size: 22rpx;
+}
+
+.q-chip.on {
+  background: #e9899a;
+  color: #fff;
+}
+
+.q-hint {
+  font-size: 19rpx;
+  color: #a08c85;
+}
+
+.label {
+  margin: 14rpx 0 6rpx;
+  font-size: 22rpx;
+  color: #7f6b64;
+}
+
+.field {
+  height: 76rpx;
+  line-height: 76rpx;
+  padding: 0 22rpx;
+  border-radius: 18rpx;
+  background: #fff7f4;
+  color: #5c463f;
+  font-size: 24rpx;
+}
+
+.field-row {
+  display: flex;
+  gap: 12rpx;
+}
+
+.field.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.locate {
+  flex-shrink: 0;
+  height: 76rpx;
+  line-height: 76rpx;
+  padding: 0 20rpx;
+  border-radius: 18rpx;
+  background: #f8d5dc;
+  color: #8a3d48;
+  font-size: 21rpx;
+}
+
+.row {
+  display: flex;
+  gap: 12rpx;
+}
+
+.chip {
+  padding: 8rpx 24rpx;
+  border-radius: 999rpx;
+  background: #f8d5dc;
+  color: #8a3d48;
+  font-size: 22rpx;
+}
+
+.chip.on {
+  background: #e9899a;
+  color: #fff;
+}
+
+/* 进度条放在标题下面，跟着面板不跟着表单滚 */
+.progress {
+  margin: 6rpx 0 4rpx;
+  height: 12rpx;
+  border-radius: 999rpx;
+  background: #f0e2de;
+  overflow: hidden;
+}
+
+.bar {
+  height: 100%;
+  background: #e9899a;
+  transition: width 0.2s ease;
+}
+
+.progress-text {
+  margin-bottom: 10rpx;
+  font-size: 20rpx;
+  color: #7f6b64;
+}
+
+.btn {
+  margin-top: 20rpx;
+}
+
+.btn.off {
+  opacity: 0.6;
+}
+
+.selection-summary {
+  margin: 6rpx 0 14rpx;
+  font-size: 20rpx;
+  line-height: 1.6;
+}
+
+/* 单张改日期 / 地点的小卡片 */
+.item-edit {
+  margin: 12rpx 0 18rpx;
+  padding: 18rpx;
+  border-radius: 18rpx;
+  background: #fdf1ee;
+}
+
+.item-edit-head {
+  margin-bottom: 10rpx;
+  font-size: 22rpx;
+  color: #8a3d48;
+}
+
+.item-edit .field {
+  margin-bottom: 10rpx;
+}
+
+.mini-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4rpx 0 12rpx;
+}
+
+.mini {
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: #fdf1ee;
+  color: #b06b76;
+  font-size: 19rpx;
+}
+
+.album-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-bottom: 14rpx;
+}

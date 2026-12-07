@@ -1,0 +1,101 @@
+/**
+ * 相册页「地点」标签的样式：地图 + 城市横滑卡片 + 该城市的照片。
+ * 由 index.wxss 用 @import 引入，别单独在 json 里配。
+ */
+
+.map-wrap {
+  padding: 0 24rpx;
+}
+
+.place-map {
+  width: 100%;
+  height: 420rpx;
+  border-radius: 22rpx;
+  overflow: hidden;
+}
+
+.map-fallback {
+  margin: 8rpx 32rpx 0;
+  padding: 40rpx 0;
+  border-radius: 22rpx;
+  background: #fdf1ee;
+  color: #a08c85;
+  font-size: 21rpx;
+  text-align: center;
+}
+
+/* 城市横滑列表，和地图双向同步 */
+.city-strip {
+  white-space: nowrap;
+  padding: 18rpx 20rpx 6rpx;
+}
+
+.city-card {
+  display: inline-block;
+  vertical-align: top;
+  width: 132rpx;
+  margin-right: 12rpx;
+  white-space: normal;
+  text-align: center;
+}
+
+.city-cover {
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 50%;
+  display: block;
+  background: #f3e3e0;
+  border: 4rpx solid transparent;
+  box-sizing: border-box;
+}
+
+.city-cover.fallback {
+  background: linear-gradient(135deg, #f6d9d4, #e9b7b1);
+}
+
+.city-card.on .city-cover {
+  border-color: #e9899a;
+}
+
+.city-name {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #5c463f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.city-card.on .city-name {
+  color: #b8566a;
+  font-weight: 600;
+}
+
+.city-count {
+  font-size: 18rpx;
+  color: #a08c85;
+}
+
+.city-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 16rpx 32rpx 10rpx;
+}
+
+.city-head-title {
+  font-size: 27rpx;
+  font-weight: 600;
+  color: #5c463f;
+}
+
+.city-head-more {
+  font-size: 21rpx;
+  color: #b8566a;
+}
+
+/* 城市标题右边的两个入口：足迹 / 整本相册 */
+.city-head-links {
+  display: flex;
+  gap: 20rpx;
+}

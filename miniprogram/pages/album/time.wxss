@@ -1,0 +1,53 @@
+/**
+ * 相册页「时间」标签的样式。
+ * 由 index.wxss 用 @import 引入，别单独在 json 里配。
+ */
+
+.memory {
+  margin: 8rpx 32rpx 20rpx;
+  padding: 22rpx;
+  border-radius: 26rpx;
+  background: #fff1f3;
+}
+
+.memory-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+}
+
+.memory-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #8a3d48;
+}
+
+.memory-strip {
+  white-space: nowrap;
+}
+
+.memory-img {
+  display: inline-block;
+  width: 148rpx;
+  height: 148rpx;
+  margin-right: 12rpx;
+  border-radius: 16rpx;
+  background: #f3e3e0;
+}
+
+/* 月份小标题：左边月份，右边这个月几张 */
+.month {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 20rpx 32rpx 12rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #5c463f;
+}
+
+.month-count {
+  font-size: 20rpx;
+  font-weight: 400;
+  color: #7f6b64;
+}
