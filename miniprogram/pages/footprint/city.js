@@ -1,5 +1,6 @@
 const app = getApp();
 const loader = require("../../utils/media-loader");
+const query = require("../../utils/query");
 
 Page({
   data: {
@@ -17,7 +18,7 @@ Page({
   },
 
   onLoad(options) {
-    const city = decodeURIComponent(String((options && options.city) || ""));
+    const city = query.text(options, "city");
     this.setData({ city });
     wx.setNavigationBarTitle({ title: city || "这座城市" });
     this.load();
