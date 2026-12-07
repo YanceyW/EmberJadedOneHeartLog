@@ -1,3 +1,7 @@
 {
-  "component": true
+  "component": true,
+  "usingComponents": {
+    "media-detail": "/components/media-detail/index",
+    "album-picker": "/components/album-picker/index"
+  }
 }

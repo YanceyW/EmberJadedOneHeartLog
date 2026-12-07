@@ -11,6 +11,11 @@ page {
   padding: 28rpx 32rpx;
 }
 
+.head.simple {
+  display: block;
+  padding-bottom: 12rpx;
+}
+
 .head-cover {
   width: 190rpx;
   height: 190rpx;
@@ -38,6 +43,7 @@ page {
 
 .head-actions {
   margin-top: auto;
+  padding-top: 14rpx;
   display: flex;
   gap: 12rpx;
 }
@@ -52,6 +58,28 @@ page {
 
 .pill.danger {
   background: #fbe3e6;
+  color: #b8566a;
+}
+
+.manage-head {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 32rpx;
+  background: #fff1f3;
+}
+
+.mh-count {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #5c463f;
+}
+
+.mh-all {
+  font-size: 25rpx;
   color: #b8566a;
 }
 
@@ -74,6 +102,37 @@ page {
   top: 0;
   width: 100%;
   height: 100%;
+}
+
+.cell.picked::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(233, 137, 154, 0.22);
+}
+
+.pick-dot {
+  position: absolute;
+  right: 10rpx;
+  top: 10rpx;
+  z-index: 2;
+  width: 40rpx;
+  height: 40rpx;
+  line-height: 36rpx;
+  border-radius: 50%;
+  border: 3rpx solid #fff;
+  background: rgba(30, 22, 26, 0.4);
+  color: #fff;
+  font-size: 24rpx;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.cell.picked .pick-dot {
+  background: #e9899a;
 }
 
 .play {
@@ -124,4 +183,69 @@ page {
 
 .tail {
   height: calc(env(safe-area-inset-bottom) + 30rpx);
+}
+
+.tail.with-bar {
+  height: calc(env(safe-area-inset-bottom) + 150rpx);
+}
+
+.manage-bar {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(env(safe-area-inset-bottom) + 20rpx);
+  z-index: 30;
+  display: flex;
+  gap: 12rpx;
+  padding: 14rpx;
+  border-radius: 26rpx;
+  background: #fffaf8;
+  box-shadow: 0 12rpx 32rpx rgba(227, 154, 168, 0.28);
+}
+
+.mb-act {
+  flex: 1;
+  height: 76rpx;
+  line-height: 76rpx;
+  border-radius: 18rpx;
+  background: #fdf1ee;
+  color: #8a3d48;
+  font-size: 23rpx;
+  text-align: center;
+}
+
+.mb-act.danger {
+  background: #fbe3e6;
+  color: #b8566a;
+}
+
+.hud {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 140rpx);
+  transform: translateX(-50%);
+  z-index: 210;
+  width: 420rpx;
+  padding: 20rpx 26rpx;
+  border-radius: 22rpx;
+  background: rgba(30, 22, 26, 0.86);
+}
+
+.hud-line {
+  font-size: 23rpx;
+  color: #fff;
+  margin-bottom: 12rpx;
+}
+
+.hud-track {
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+}
+
+.hud-bar {
+  height: 100%;
+  background: #f2a3b1;
+  transition: width 0.2s ease;
 }

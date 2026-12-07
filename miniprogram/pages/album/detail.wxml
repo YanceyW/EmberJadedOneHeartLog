@@ -4,33 +4,67 @@
     <view wx:else class="head-cover fallback"></view>
     <view class="head-copy">
       <view class="head-title">{{album.title}}</view>
-      <view class="muted">{{photos.length}} 张照片</view>
+      <view class="muted">{{expectedCount || photos.length}} 张照片<text wx:if="{{photos.length < expectedCount}}"> · 已加载 {{photos.length}}</text></view>
       <view class="head-actions">
+        <view class="pill" bindtap="toggleManage">{{managing ? '取消' : '管理'}}</view>
         <view class="pill" bindtap="rename">改名</view>
         <view class="pill danger" bindtap="removeAlbum">删除相册</view>
       </view>
     </view>
   </view>
 
+  <!-- 自动相册：只有标题和「管理」，没有改名删相册 -->
+  <view class="head simple" wx:elif="{{albumTitle}}">
+    <view class="head-copy">
+      <view class="head-title">{{albumTitle}}</view>
+      <view class="muted">{{expectedCount || photos.length}} 张照片<text wx:if="{{photos.length < expectedCount}}"> · 已加载 {{photos.length}}</text></view>
+      <view class="head-actions">
+        <view class="pill" bindtap="toggleManage">{{managing ? '取消' : '管理'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="manage-head" wx:if="{{managing}}">
+    <view class="mh-count">已选 {{pickedCount}} 张</view>
+    <view class="mh-all" bindtap="toggleAll">{{allPicked ? '全不选' : '全选'}}</view>
+  </view>
+
   <view class="grid">
     <view
-      class="cell"
+      class="cell {{managing ? 'picking' : ''}} {{picked[item.id] ? 'picked' : ''}}"
       wx:for="{{photos}}"
       wx:key="id"
       data-id="{{item.id}}"
-      bindtap="openViewer"
-      bindlongpress="setCover"
+      bindtap="onCellTap"
+      catchlongpress="onCellLongpress"
     >
       <image class="cell-img" src="{{item.thumbUrl}}" mode="aspectFill" lazy-load />
       <view class="play" wx:if="{{item.kind === 'video'}}"><view class="play-tri"></view></view>
       <view class="dur" wx:if="{{item.kind === 'video'}}">{{item.durLabel}}</view>
+      <view class="pick-dot" wx:if="{{managing}}">{{picked[item.id] ? '✓' : ''}}</view>
     </view>
   </view>
 
-  <view class="muted empty" wx:if="{{!photos.length && !loading}}">这个相册还没有照片。上传照片时勾选它，就会收进来。</view>
-  <view class="muted tip" wx:if="{{photos.length}}">长按照片可以设为相册封面</view>
+  <!-- 手动相册和自动相册（城市 / 月份 / 主题）空状态文案不一样，别让用户以为要手动勾选 -->
+  <view class="muted empty" wx:if="{{!photos.length && !loading}}">
+    {{album ? '这里还没有照片。上传照片时勾选这个相册，就会收进来。' : '这里还没有照片。'}}
+  </view>
+  <view class="muted tip" wx:if="{{photos.length && !managing}}">长按进入管理：删除、加入相册、设为封面</view>
 
-  <view class="tail"></view>
+  <view class="tail {{managing ? 'with-bar' : ''}}"></view>
+
+  <view class="manage-bar" wx:if="{{managing}}">
+    <view class="mb-act" wx:if="{{album && pickedCount === 1}}" bindtap="setCover">设为封面</view>
+    <view class="mb-act" bindtap="openAlbumPicker">加入相册</view>
+    <view class="mb-act" bindtap="editPickedPlace">地点</view>
+    <view class="mb-act" bindtap="savePicked">保存</view>
+    <view class="mb-act danger" bindtap="deletePicked">删除</view>
+  </view>
+
+  <view class="hud" wx:if="{{hud.show}}">
+    <view class="hud-line">保存中 {{hud.done}}/{{hud.total}}</view>
+    <view class="hud-track"><view class="hud-bar" style="width: {{hud.total ? hud.done / hud.total * 100 : 0}}%"></view></view>
+  </view>
 
   <photo-viewer
     items="{{viewerItems}}"
@@ -39,5 +73,16 @@
     allow-delete="{{true}}"
     bind:close="closeViewer"
     bind:delete="deletePhoto"
+    bind:addalbum="onViewerAddToAlbum"
+  />
+
+  <album-picker show="{{pickerOpen}}" title="加入相册" bind:close="closeAlbumPicker" bind:pick="addPickedToAlbum" />
+
+  <fail-sheet
+    show="{{failOpen}}"
+    title="这几张没保存"
+    items="{{failItems}}"
+    bind:close="closeFailures"
+    bind:retry="retryFailures"
   />
 </view>

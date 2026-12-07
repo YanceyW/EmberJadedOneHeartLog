@@ -1,0 +1,27 @@
+<!-- 相册选择：底部弹层，列出现有相册 + 新建 -->
+<view class="mask" wx:if="{{show}}" bindtap="close">
+  <view class="sheet" catchtap="noop">
+    <view class="sheet-head">
+      <view class="sheet-title">{{title}}</view>
+      <view class="sheet-close" bindtap="close">✕</view>
+    </view>
+
+    <scroll-view class="sheet-body" scroll-y>
+      <view class="album-row" wx:for="{{albums}}" wx:key="id" data-id="{{item.id}}" bindtap="pick">
+        <image wx:if="{{item.coverUrl}}" class="album-cover" src="{{item.coverUrl}}" mode="aspectFill" />
+        <view wx:else class="album-cover fallback"></view>
+        <view class="album-copy">
+          <view class="album-title">{{item.title}}</view>
+          <view class="album-count">{{item.count}} 张</view>
+        </view>
+        <view class="album-arrow">›</view>
+      </view>
+
+      <view class="muted empty" wx:if="{{!albums.length && !loading}}">还没有相册，先新建一个</view>
+    </scroll-view>
+
+    <view class="sheet-foot">
+      <view class="create" bindtap="createAlbum">＋ 新建相册</view>
+    </view>
+  </view>
+</view>

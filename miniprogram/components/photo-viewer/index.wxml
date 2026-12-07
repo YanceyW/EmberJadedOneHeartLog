@@ -13,19 +13,20 @@
     </swiper-item>
   </swiper>
 
+  <!-- 顶部两行：左关闭 / 中 第几张 + 日期地点 / 右更多 -->
   <view class="top">
     <view class="round" bindtap="onClose">✕</view>
-    <view class="top-right">
-      <view wx:if="{{current_meta.hasOriginal && originalUrl}}" class="chip on">{{current_meta.kind === 'video' ? '原画质已载入' : '原图已载入'}}</view>
-      <view wx:elif="{{current_meta.hasOriginal}}" class="chip" bindtap="showOriginal">{{current_meta.kind === 'video' ? '原画质' : '查看原图'}}</view>
+    <view class="top-mid">
+      <view class="counter">{{current + 1}} / {{items.length}}</view>
+      <view class="subline" wx:if="{{subLine}}">{{subLine}}</view>
     </view>
+    <view class="round" bindtap="openMenu">⋯</view>
   </view>
 
   <view class="bottom" catchtap="noop">
     <view class="cap" wx:if="{{caption}}">{{caption}}</view>
-    <view class="cap muted" wx:else>{{current_meta.takenAt}}</view>
     <view
-      class="links"
+      class="links {{caption ? 'with-divider' : ''}}"
       wx:if="{{linked.schedules.length || linked.anniversaries.length || linked.footprints.length || linked.albums.length || linked.wish || linked.trip}}"
     >
       <text class="links-head">同一天</text>
@@ -43,8 +44,6 @@
         <text class="heart">♥</text>
         <text>{{likes.length}}</text>
       </view>
-      <view class="act" bindtap="saveImage">保存</view>
-      <view class="act danger" wx:if="{{current_meta.mine && allowDelete}}" bindtap="askDelete">删除</view>
     </view>
     <scroll-view class="comments" scroll-y wx:if="{{comments.length}}">
       <view class="comment" wx:for="{{comments}}" wx:key="at">
@@ -59,4 +58,27 @@
   </view>
 
   <view class="loading" wx:if="{{loading}}">载入中…</view>
+
+  <!-- 保存进度：和相册页一致，自己收起 -->
+  <view class="hud" wx:if="{{hud.show}}">
+    <view class="hud-line">保存中 {{hud.done}}/{{hud.total}}</view>
+    <view class="hud-track"><view class="hud-bar" style="width: {{hud.total ? hud.done / hud.total * 100 : 0}}%"></view></view>
+  </view>
+
+  <!-- 右上角「⋯」：详情、保存、加相册、原图、删除都收在这里 -->
+  <view class="menu-mask" wx:if="{{menuOpen}}" bindtap="closeMenu">
+    <view class="menu" catchtap="noop">
+      <view class="menu-item" bindtap="openDetail">{{current_meta.kind === 'video' ? '视频详情' : '照片详情'}}</view>
+      <view class="menu-item" bindtap="saveImage">保存到本机</view>
+      <view class="menu-item" wx:if="{{current_meta.mine}}" bindtap="editPlace">改地点</view>
+      <view class="menu-item" wx:if="{{current_meta.mine}}" bindtap="openAlbumPicker">添加到相册</view>
+      <view class="menu-item" wx:if="{{current_meta.hasOriginal && !originalUrl}}" bindtap="showOriginal">{{current_meta.kind === 'video' ? '查看原画质' : '查看原图'}}</view>
+      <view class="menu-item danger" wx:if="{{current_meta.mine && allowDelete}}" bindtap="askDelete">删除</view>
+      <view class="menu-cancel" bindtap="closeMenu">取消</view>
+    </view>
+  </view>
+
+  <media-detail show="{{detailOpen}}" kind="{{current_meta.kind}}" rows="{{detailRows}}" bind:close="closeDetail" />
+
+  <album-picker show="{{pickerOpen}}" title="添加到相册" bind:close="closeAlbumPicker" bind:pick="onPickAlbum" />
 </view>

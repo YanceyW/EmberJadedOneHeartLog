@@ -57,18 +57,23 @@
   border-bottom: 20rpx solid transparent;
 }
 
+/* 顶部：左关闭、中「第几张 + 日期地点」、右更多 */
 .top {
   position: absolute;
   left: 0;
   top: 0;
   right: 0;
-  padding: calc(env(safe-area-inset-top) + 20rpx) 24rpx 12rpx;
+  padding: calc(env(safe-area-inset-top) + 18rpx) 24rpx 16rpx;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  background: linear-gradient(180deg, rgba(23, 18, 26, 0.72), rgba(23, 18, 26, 0));
+  pointer-events: none;
 }
 
 .round {
+  pointer-events: auto;
+  flex-shrink: 0;
   width: 64rpx;
   height: 64rpx;
   border-radius: 50%;
@@ -79,21 +84,27 @@
   text-align: center;
 }
 
-.top-right {
-  display: flex;
-  gap: 12rpx;
+.top-mid {
+  pointer-events: none;
+  flex: 1;
+  min-width: 0;
+  padding: 4rpx 20rpx 0;
+  text-align: center;
 }
 
-.chip {
-  padding: 10rpx 22rpx;
-  border-radius: 999rpx;
-  background: rgba(255, 250, 248, 0.16);
+.counter {
+  font-size: 26rpx;
   color: #fff;
-  font-size: 22rpx;
+  letter-spacing: 1rpx;
 }
 
-.chip.on {
-  background: rgba(233, 137, 154, 0.8);
+.subline {
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bottom {
@@ -102,10 +113,13 @@
   color: #fff;
 }
 
+/* 备注：靠 padding 撑开（margin 会和下一行折叠成一半，看起来像叠在一起） */
 .cap {
+  margin: 0;
+  padding-bottom: 36rpx;
   font-size: 27rpx;
   line-height: 1.6;
-  margin-bottom: 10rpx;
+  color: #fff;
 }
 
 .cap.muted {
@@ -134,10 +148,6 @@
 .act.on {
   background: rgba(233, 137, 154, 0.85);
   color: #fff;
-}
-
-.act.danger {
-  color: #ffb3bd;
 }
 
 .heart {
@@ -200,20 +210,32 @@
 }
 
 .links {
-  margin-top: 14rpx;
+  margin-top: 0;
+  padding-top: 24rpx;
+  /* 下面紧跟点赞那一行，必须留出间距，否则两个圆角胶囊紧贴在一起像重叠 */
+  padding-bottom: 26rpx;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
 }
 
+/* 有备注时才画分隔线，没备注时直接顶到上面，别留一条孤零零的线 */
+.links.with-divider {
+  border-top: 1rpx solid rgba(255, 255, 255, 0.16);
+}
+
+/* 「同一天」和标签排在同一行，不另起一行占高度 */
 .links-head {
-  margin-right: 10rpx;
   color: rgba(255, 255, 255, 0.55);
   font-size: 20rpx;
 }
 
 .links-row {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 10rpx;
-  margin-top: 8rpx;
+  min-width: 0;
 }
 
 .link-chip {
@@ -226,4 +248,81 @@
   font-size: 21rpx;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------------- 保存进度 ---------------- */
+
+.hud {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 240rpx);
+  transform: translateX(-50%);
+  z-index: 210;
+  width: 400rpx;
+  padding: 20rpx 26rpx;
+  border-radius: 22rpx;
+  background: rgba(30, 22, 26, 0.88);
+}
+
+.hud-line {
+  font-size: 23rpx;
+  color: #fff;
+  margin-bottom: 12rpx;
+}
+
+.hud-track {
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+}
+
+.hud-bar {
+  height: 100%;
+  background: #f2a3b1;
+  transition: width 0.2s ease;
+}
+
+/* ---------------- 「⋯」菜单 ---------------- */
+
+.menu-mask {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 220;
+  background: rgba(10, 8, 12, 0.5);
+  display: flex;
+  align-items: flex-end;
+}
+
+.menu {
+  width: 100%;
+  background: #241d27;
+  border-radius: 28rpx 28rpx 0 0;
+  padding: 12rpx 24rpx calc(env(safe-area-inset-bottom) + 16rpx);
+  box-sizing: border-box;
+}
+
+.menu-item {
+  padding: 28rpx 16rpx;
+  font-size: 28rpx;
+  color: #f4e7e3;
+  text-align: center;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.08);
+}
+
+.menu-item.danger {
+  color: #ff9aa7;
+}
+
+.menu-cancel {
+  margin-top: 16rpx;
+  padding: 26rpx;
+  border-radius: 20rpx;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 27rpx;
+  color: #e9d9d5;
+  text-align: center;
 }

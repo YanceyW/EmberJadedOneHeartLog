@@ -1,0 +1,16 @@
+<!-- 照片 / 视频详情：一行一个字段，长值自动换行 -->
+<view class="mask" wx:if="{{show}}" bindtap="close">
+  <view class="sheet" catchtap="noop">
+    <view class="head">
+      <view class="title">{{title}}</view>
+      <view class="close" bindtap="close">✕</view>
+    </view>
+    <scroll-view class="body" scroll-y>
+      <view class="row" wx:for="{{rows}}" wx:key="label">
+        <view class="label">{{item.label}}</view>
+        <view class="value {{item.strong ? 'strong' : ''}}">{{item.value}}</view>
+      </view>
+    </scroll-view>
+    <view class="done" bindtap="close">知道了</view>
+  </view>
+</view>

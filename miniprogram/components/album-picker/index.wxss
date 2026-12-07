@@ -1,0 +1,121 @@
+@import "../../styles/base.wxss";
+
+.mask {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 300;
+  background: rgba(92, 70, 63, 0.32);
+  display: flex;
+  align-items: flex-end;
+}
+
+.sheet {
+  width: 100%;
+  max-height: 76vh;
+  background: #fffdfb;
+  border-radius: 32rpx 32rpx 0 0;
+  box-sizing: border-box;
+  padding: 28rpx 32rpx calc(env(safe-area-inset-bottom) + 20rpx);
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18rpx;
+}
+
+.sheet-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #5c463f;
+}
+
+.sheet-close {
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  text-align: center;
+  border-radius: 50%;
+  background: #fdf1ee;
+  color: #b06b76;
+  font-size: 26rpx;
+}
+
+.sheet-body {
+  max-height: 52vh;
+}
+
+.album-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 16rpx 8rpx;
+  border-radius: 18rpx;
+}
+
+.album-row:active {
+  background: #fdf1ee;
+}
+
+.album-cover {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 14rpx;
+  flex-shrink: 0;
+  background: #f3e3e0;
+}
+
+.album-cover.fallback {
+  background: linear-gradient(160deg, #ffe7ee, #f7c6d2);
+}
+
+.album-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.album-title {
+  font-size: 27rpx;
+  color: #5c463f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-count {
+  margin-top: 4rpx;
+  font-size: 21rpx;
+  color: #7f6b64;
+}
+
+.album-arrow {
+  color: #c7b3ae;
+  font-size: 30rpx;
+}
+
+.empty {
+  padding: 50rpx 0;
+  text-align: center;
+}
+
+.sheet-foot {
+  margin-top: 14rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #f3e3e0;
+}
+
+.create {
+  height: 80rpx;
+  line-height: 80rpx;
+  border-radius: 999rpx;
+  background: #fdf1ee;
+  color: #b8566a;
+  font-size: 26rpx;
+  text-align: center;
+}
