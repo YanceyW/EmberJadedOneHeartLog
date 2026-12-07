@@ -193,8 +193,14 @@ exports.main = async (event) => {
         return await savePhotoMeta(OPENID, event);
       case "deletePhotos":
         return await deletePhotos(OPENID, event);
+      case "updatePhotosPlace":
+        return await updatePhotosPlace(OPENID, event);
       case "listAlbums":
         return await listAlbums(OPENID);
+      case "autoAlbums":
+        return await autoAlbums(OPENID);
+      case "addPhotosToAlbum":
+        return await addPhotosToAlbum(OPENID, event);
       case "saveAlbum":
         return await saveAlbum(OPENID, event);
       case "deleteAlbum":
@@ -3903,6 +3909,16 @@ async function ask(openid, question) {
 // ───────────────────── 相册 / 足迹 / 年度回顾 / 时间轴 ─────────────────────
 
 const PHOTO_TIERS = ["thumb", "preview", "main", "playback", "original", "cover"];
+// 照片地点是从哪来的：拍摄时记录的 GPS、用户点「用当前位置」取的、还是自己填的。
+const PLACE_SOURCES = ["exif", "current", "manual"];
+// 详情弹层里给人看的档位名字，顺序就是清晰度从低到高。
+const TIER_LABEL = {
+  thumb: "缩略图",
+  preview: "预览图",
+  main: "压缩版",
+  playback: "播放版",
+  original: "原文件",
+};
 const FOOTPRINT_CATEGORIES = ["travel", "date", "home", "pass", "other"];
 
 async function memoryContext(openid) {
@@ -4034,6 +4050,7 @@ function photoView(doc, openid, ctx, urls) {
     year: doc.year || 0,
     caption: doc.caption || "",
     place: doc.place || null,
+    placeSource: doc.placeSource || "",
     city: doc.city || (doc.place && (doc.place.city || doc.place.name)) || "",
     albumIds: photoAlbumIds(doc),
     visibility: doc.visibility || "both",
@@ -4051,6 +4068,8 @@ function photoView(doc, openid, ctx, urls) {
     likeCount: (doc.likes || []).length,
     liked: (doc.likes || []).indexOf(openid) >= 0,
     commentCount: (doc.comments || []).length,
+    // 详情弹层要显示「什么时候传的」，列表页用不到也不占多少字节。
+    createdAt: doc.createdAt || 0,
   };
 }
 
@@ -4152,6 +4171,16 @@ async function listPhotos(openid, event) {
   if (city) {
     conditions.push(_.or([{ city }, { "place.city": city }]));
   }
+  // 指定一批 id（心愿意外达成那张、批量操作回显用）。最多 50 张。
+  const ids = Array.isArray(event.ids) ? event.ids.slice(0, 50).map(String).filter(Boolean) : [];
+  if (ids.length) {
+    conditions.push({ _id: _.in(ids) });
+  }
+  // 没归进任何相册的照片，「未分类」用它。
+  // 只认 albumId 这个归一化字段：空数组在云端等值匹配不可靠，靠它会把结果查成 0 张。
+  if (event.withoutAlbum === true) {
+    conditions.push(_.or([{ albumId: "" }, { albumId: _.exists(false) }]));
+  }
   const cursor = event.cursor && typeof event.cursor === "object" ? event.cursor : null;
   if (cursor && cursor.takenAt && cursor.createdAt) {
     conditions.push(
@@ -4205,6 +4234,9 @@ async function savePhoto(openid, event) {
     }
   }
   const place = readPlace(event.place);
+  // 地点来源要存下来：拍摄地（EXIF）和「上传时顺手取的当前位置」完全不是一回事，
+  // 不区分的话用户会以为照片是在当前位置拍的。
+  const placeSource = place ? (PLACE_SOURCES.indexOf(String(event.placeSource || "")) >= 0 ? String(event.placeSource) : "manual") : "";
   const data = {
     creatorOpenid: openid,
     albumId: albumIds[0] || "",
@@ -4222,6 +4254,7 @@ async function savePhoto(openid, event) {
     year: Number(takenAt.slice(0, 4)),
     caption: String(event.caption || "").trim().slice(0, 200),
     place,
+    placeSource,
     city: (place && (place.city || place.name)) || "",
     visibility: readVisibility(event.visibility),
     likes: [],
@@ -4246,7 +4279,25 @@ async function photoDetail(openid, event) {
     throw new Error("这张照片现在看不了");
   }
   const tier = ["thumb", "preview", "main", "playback", "original"].indexOf(event.tier) >= 0 ? event.tier : "preview";
-  const wanted = versionFileID(doc, tier) || versionFileID(doc, "preview") || versionFileID(doc, "main") || versionFileID(doc, "thumb");
+  const isVideo = doc.kind === "video";
+  // 按清晰度一档档往下退：要原图但没原图时给压缩版，而不是退到预览图。
+  // 视频只在视频档之间退（播放版 ↔ 原视频），绝不能退到 preview/thumb —— 那是封面图。
+  const TIER_FALLBACK = isVideo
+    ? {
+        preview: ["preview", "thumb"],
+        main: ["preview", "thumb"],
+        thumb: ["thumb", "preview"],
+        playback: ["playback", "original"],
+        original: ["original", "playback"],
+      }
+    : {
+        preview: ["preview", "main", "thumb"],
+        main: ["main", "preview", "thumb"],
+        playback: ["playback", "preview", "thumb"],
+        original: ["original", "main", "preview", "thumb"],
+        thumb: ["thumb", "preview", "main"],
+      };
+  const wanted = (TIER_FALLBACK[tier] || ["preview", "thumb"]).map((key) => versionFileID(doc, key)).find(Boolean) || "";
   const urls = await tempUrlMap([wanted]);
   const linked = { schedules: [], anniversaries: [], footprints: [], albums: [], wish: null, trip: null };
   const scope = mineOrShared(openid, ctx);
@@ -4280,6 +4331,20 @@ async function photoDetail(openid, event) {
       linked.trip = { id: trips.data[0]._id, title: trips.data[0].title || "一次旅程" };
     }
   }
+  // 详情弹层要展示每一档清晰度到底有多大，没传过的档位不列。
+  const files = PHOTO_TIERS.filter((key) => key !== "cover").reduce((list, key) => {
+    const version = doc.versions && doc.versions[key];
+    if (version && version.fileID) {
+      list.push({
+        tier: key,
+        label: TIER_LABEL[key] || key,
+        size: version.size || 0,
+        width: version.width || 0,
+        height: version.height || 0,
+      });
+    }
+    return list;
+  }, []);
   return {
     ok: true,
     item: photoView(doc, openid, ctx, urls),
@@ -4288,6 +4353,7 @@ async function photoDetail(openid, event) {
     comments: doc.comments || [],
     likes: (doc.likes || []).map((value) => (value === openid ? "我" : (ctx.partner && ctx.partner.nickName) || "TA")),
     linked,
+    files,
   };
 }
 
@@ -4310,7 +4376,14 @@ async function savePhotoMeta(openid, event) {
     patch.visibility = readVisibility(event.visibility);
   }
   if (event.place !== undefined) {
-    patch.place = readPlace(event.place);
+    const place = readPlace(event.place);
+    patch.place = place;
+    patch.city = (place && (place.city || place.name)) || "";
+    patch.placeSource = place
+      ? PLACE_SOURCES.indexOf(String(event.placeSource || "")) >= 0
+        ? String(event.placeSource)
+        : "manual"
+      : "";
   }
   if (event.albumIds !== undefined || event.albumId !== undefined) {
     const albumIds = readAlbumIds(event.albumIds, event.albumId);
@@ -4325,6 +4398,49 @@ async function savePhotoMeta(openid, event) {
   }
   await db.collection("photos").doc(id).update({ data: replaceFields(patch) });
   return { ok: true };
+}
+
+/**
+ * 批量改 / 清地点。照片地点分不清来源时最容易出错，所以批量操作也把来源记下来。
+ * @param ids 最多 50 张；只处理自己上传的
+ * @param place 传 null / 不传放 place 表示清空
+ * @param placeSource 'exif' | 'current' | 'manual'
+ */
+async function updatePhotosPlace(openid, event) {
+  const ids = Array.isArray(event.ids) ? event.ids.slice(0, 50).map(String).filter(Boolean) : [];
+  if (!ids.length) {
+    throw new Error("先选中照片");
+  }
+  const place = event.place === null || event.place === undefined ? null : readPlace(event.place);
+  const placeSource = place
+    ? PLACE_SOURCES.indexOf(String(event.placeSource || "")) >= 0
+      ? String(event.placeSource)
+      : "manual"
+    : "";
+  let updated = 0;
+  let skipped = 0;
+  for (const id of ids) {
+    try {
+      const res = await db.collection("photos").doc(id).get();
+      const doc = res.data;
+      if (!doc || doc.creatorOpenid !== openid) {
+        skipped += 1;
+        continue;
+      }
+      await db.collection("photos").doc(id).update({
+        data: replaceFields({
+          place,
+          placeSource,
+          city: (place && (place.city || place.name)) || "",
+          updatedAt: Date.now(),
+        }),
+      });
+      updated += 1;
+    } catch (error) {
+      skipped += 1;
+    }
+  }
+  return { ok: true, updated, skipped };
 }
 
 async function deletePhotos(openid, event) {
@@ -4452,6 +4568,318 @@ async function deleteAlbum(openid, event) {
     })
   );
   return { ok: true };
+}
+
+/** 自动相册一次扫多少张照片，只用来取封面和坐标；计数不靠它。 */
+const AUTO_ALBUM_COVER_SCAN = 300;
+/** 给前端匹配纪念日 / 节日用的日期清单最多返回多少天。 */
+const AUTO_ALBUM_DAY_LIMIT = 120;
+
+/**
+ * 按聚合统计各组的张数，不受照片总数限制。
+ * 聚合不可用时（老环境 / 权限问题）返回 null，调用方退回扫描。
+ */
+async function autoAlbumCounts(scope) {
+  const $ = _.aggregate;
+  try {
+    const [monthAgg, cityAgg, dayAgg, uncategorizedRes] = await Promise.all([
+      // takenAt 是 "YYYY-MM-DD" 字符串，截前 7 位就是年月
+      db.collection("photos").aggregate().match(scope).group({ _id: $.substrCP(["$takenAt", 0, 7]), count: $.sum(1) }).end(),
+      db.collection("photos").aggregate().match(scope).group({ _id: "$city", count: $.sum(1) }).end(),
+      db.collection("photos").aggregate().match(scope).group({ _id: "$takenAt", count: $.sum(1) }).end(),
+      db.collection("photos").where(_.and([scope, _.or([{ albumId: "" }, { albumId: _.exists(false) }])])).count(),
+    ]);
+    const toMap = (list) => {
+      const map = new Map();
+      (list || []).forEach((row) => {
+        const key = row && row._id;
+        if (key) {
+          map.set(String(key), Number(row.count) || 0);
+        }
+      });
+      return map;
+    };
+    return {
+      months: toMap(monthAgg.list),
+      cities: toMap(cityAgg.list),
+      days: toMap(dayAgg.list),
+      uncategorized: (uncategorizedRes && uncategorizedRes.total) || 0,
+    };
+  } catch (error) {
+    console.warn("自动相册聚合统计失败，退回逐条扫描", error);
+    return null;
+  }
+}
+
+/**
+ * 扫描最近若干张照片，只为拿封面缩略图和城市坐标。
+ * 老照片的分组拿不到封面就显示渐变底，不影响张数。
+ */
+async function autoAlbumCovers(scope) {
+  const res = await db
+    .collection("photos")
+    .where(scope)
+    .orderBy("takenAt", "desc")
+    .orderBy("createdAt", "desc")
+    .limit(AUTO_ALBUM_COVER_SCAN)
+    .field({ versions: true, takenAt: true, city: true, place: true })
+    .get();
+  return res.data || [];
+}
+
+/**
+ * 自动相册：按时间（年月）、地点（城市）、主题（旅程 / 心愿 / 未分类）分组。
+ * 张数用聚合统计，**不再受「只扫最近 500 张」的限制**；
+ * 封面和坐标取最近 300 张里出现的第一个，够看就行。
+ */
+async function autoAlbums(openid) {
+  const ctx = await memoryContext(openid);
+  const scope = mineOrShared(openid, ctx);
+  const [tripRes, wishRes, totalRes, recent, counts] = await Promise.all([
+    db.collection("trips").where(scope).orderBy("startDate", "desc").limit(60).get(),
+    db.collection("wishes").where(scope).limit(200).get(),
+    db.collection("photos").where(scope).count(),
+    autoAlbumCovers(scope),
+    autoAlbumCounts(scope),
+  ]);
+
+  // 封面 / 坐标：最近的照片先出现，所以第一次见到就是最新的那张。
+  const monthCover = new Map();
+  const cityCover = new Map();
+  const cityPoint = new Map();
+  const dayCover = new Map();
+  const photoById = new Map();
+  recent.forEach((doc) => {
+    const cover = versionFileID(doc, "thumb");
+    photoById.set(doc._id, doc);
+    const month = doc.takenAt ? doc.takenAt.slice(0, 7) : "";
+    if (month && !monthCover.has(month)) {
+      monthCover.set(month, cover);
+    }
+    if (doc.takenAt && !dayCover.has(doc.takenAt)) {
+      dayCover.set(doc.takenAt, cover);
+    }
+    const city = doc.city || (doc.place && (doc.place.city || doc.place.name)) || "";
+    if (city) {
+      if (!cityCover.has(city)) {
+        cityCover.set(city, cover);
+      }
+      // 这个城市第一张带坐标的照片，地图上的点用它。
+      if (!cityPoint.has(city) && doc.place && doc.place.latitude && doc.place.longitude) {
+        cityPoint.set(city, { latitude: Number(doc.place.latitude), longitude: Number(doc.place.longitude) });
+      }
+    }
+  });
+
+  // 聚合失败时退回逐条扫描（最多 1000 张），保证功能还在。
+  let monthCounts = counts && counts.months;
+  let cityCounts = counts && counts.cities;
+  let dayCounts = counts && counts.days;
+  let uncategorizedCount = counts ? counts.uncategorized : 0;
+  if (!counts) {
+    const fallback = await db
+      .collection("photos")
+      .where(scope)
+      .orderBy("takenAt", "desc")
+      .orderBy("createdAt", "desc")
+      .limit(1000)
+      .get();
+    monthCounts = new Map();
+    cityCounts = new Map();
+    dayCounts = new Map();
+    (fallback.data || []).forEach((doc) => {
+      const bump = (map, key) => {
+        if (!key) return;
+        map.set(key, (map.get(key) || 0) + 1);
+      };
+      if (doc.takenAt) {
+        bump(monthCounts, doc.takenAt.slice(0, 7));
+        bump(dayCounts, doc.takenAt);
+      }
+      bump(cityCounts, doc.city || (doc.place && (doc.place.city || doc.place.name)) || "");
+      if (!photoAlbumIds(doc).length) {
+        uncategorizedCount += 1;
+      }
+    });
+  }
+
+  // 旅程：把落在旅程区间里的每一天张数加起来，比再查一遍数据库省事。
+  const themes = [];
+  tripRes.data.forEach((trip) => {
+    if (!trip.startDate) {
+      return;
+    }
+    const start = trip.startDate;
+    const end = trip.endDate || trip.startDate;
+    let count = 0;
+    dayCounts.forEach((value, date) => {
+      if (date >= start && date <= end) {
+        count += value;
+      }
+    });
+    if (!count) {
+      return;
+    }
+    const coverPhoto = recent.find((doc) => doc.takenAt && doc.takenAt >= start && doc.takenAt <= end);
+    themes.push({
+      key: `trip:${trip._id}`,
+      kind: "trip",
+      title: trip.title || "一次旅程",
+      count,
+      cover: versionFileID(coverPhoto, "thumb"),
+      params: { startDate: start, endDate: end },
+      sort: start,
+    });
+  });
+
+  // 心愿：拍照留作达成凭证的那张，一张算一个相册。
+  const wishPhotos = new Map();
+  wishRes.data.forEach((wish) => {
+    const photoId = String(wish.completionPhotoId || "");
+    if (!photoId) {
+      return;
+    }
+    const slot = wishPhotos.get(photoId) || [];
+    slot.push(wish.title || "一个心愿");
+    wishPhotos.set(photoId, slot);
+  });
+  wishPhotos.forEach((titles, photoId) => {
+    // 只有出现在最近那批里的才知道封面；更早的心愿照样列出来，只是没封面。
+    const doc = photoById.get(photoId) || null;
+    themes.push({
+      key: `wish:${photoId}`,
+      kind: "wish",
+      title: titles[0],
+      count: 1,
+      cover: versionFileID(doc, "thumb"),
+      params: { ids: [photoId] },
+      sort: (doc && doc.takenAt) || "",
+    });
+  });
+
+  if (uncategorizedCount > 0) {
+    const firstUncategorized = recent.find((doc) => !photoAlbumIds(doc).length);
+    themes.push({
+      key: "uncategorized",
+      kind: "uncategorized",
+      title: "未分类",
+      count: uncategorizedCount,
+      cover: versionFileID(firstUncategorized, "thumb"),
+      params: { withoutAlbum: true },
+      sort: (firstUncategorized && firstUncategorized.takenAt) || "",
+    });
+  }
+  themes.sort((left, right) => (left.sort < right.sort ? 1 : left.sort > right.sort ? -1 : 0));
+
+  // 一次把所有封面换成临时链接。
+  // tempUrlMap 有 300 条上限：月份和城市最重要排前面，日期放最后，被挤掉也不影响主界面。
+  const dayList = Array.from(dayCounts.entries())
+    .sort((left, right) => (left[0] < right[0] ? 1 : -1))
+    .slice(0, AUTO_ALBUM_DAY_LIMIT);
+  const urls = await tempUrlMap(
+    Array.from(monthCover.values())
+      .concat(Array.from(cityCover.values()))
+      .concat(themes.map((item) => item.cover))
+      .concat(dayList.map(([date]) => dayCover.get(date)))
+  );
+  const withUrl = (value) => urls[value] || "";
+
+  return {
+    ok: true,
+    total: (totalRes && totalRes.total) || 0,
+    time: Array.from(monthCounts.entries())
+      .sort((left, right) => (left[0] < right[0] ? 1 : -1))
+      .map(([key, count]) => ({
+        key,
+        month: key,
+        title: `${key.slice(0, 4)} 年 ${Number(key.slice(5, 7))} 月`,
+        count,
+        coverUrl: withUrl(monthCover.get(key)),
+        params: { month: key },
+      })),
+    place: Array.from(cityCounts.entries())
+      .sort((left, right) => right[1] - left[1])
+      .map(([city, count]) => {
+        const point = cityPoint.get(city) || {};
+        return {
+          key: city,
+          city,
+          count,
+          coverUrl: withUrl(cityCover.get(city)),
+          // 没有坐标（手写地点）给 0，前端不上地图但照样列出来。
+          latitude: point.latitude || 0,
+          longitude: point.longitude || 0,
+          params: { city },
+        };
+      }),
+    themes: themes.map((item) => ({
+      key: item.key,
+      kind: item.kind,
+      title: item.title,
+      count: item.count,
+      coverUrl: withUrl(item.cover),
+      params: item.params,
+    })),
+    days: dayList.map(([date, count]) => ({
+      date,
+      count,
+      coverUrl: withUrl(dayCover.get(date)),
+    })),
+  };
+}
+
+/**
+ * 批量把照片放进一个相册。只能动自己上传的，对方的不改。
+ * @returns {{ok:boolean, added:number, already:number, skipped:number}}
+ */
+async function addPhotosToAlbum(openid, event) {
+  const ctx = await memoryContext(openid);
+  const albumId = String(event.albumId || "");
+  const ids = Array.isArray(event.ids) ? event.ids.slice(0, 50).map(String).filter(Boolean) : [];
+  if (!albumId) {
+    throw new Error("先选一个相册");
+  }
+  if (!ids.length) {
+    throw new Error("先选要加的照片");
+  }
+  const album = await db.collection("albums").doc(albumId).get().catch(() => null);
+  if (!album || !album.data || !canViewDoc(album.data, openid, ctx)) {
+    throw new Error("这个相册现在用不了");
+  }
+  let added = 0;
+  let already = 0;
+  let skipped = 0;
+  let full = 0;
+  for (const id of ids) {
+    try {
+      const res = await db.collection("photos").doc(id).get();
+      const doc = res.data;
+      if (!doc || doc.creatorOpenid !== openid) {
+        skipped += 1;
+        continue;
+      }
+      const current = photoAlbumIds(doc);
+      if (current.indexOf(albumId) >= 0) {
+        already += 1;
+        continue;
+      }
+      if (current.length >= 10) {
+        full += 1;
+        continue;
+      }
+      const albumIds = current.concat(albumId);
+      await db.collection("photos").doc(id).update({
+        data: { albumIds, albumId: albumIds[0] || albumId, updatedAt: Date.now() },
+      });
+      added += 1;
+    } catch (error) {
+      skipped += 1;
+    }
+  }
+  if (added) {
+    await db.collection("albums").doc(albumId).update({ data: { updatedAt: Date.now() } }).catch(() => {});
+  }
+  return { ok: true, added, already, skipped, full };
 }
 
 async function likePhoto(openid, event) {

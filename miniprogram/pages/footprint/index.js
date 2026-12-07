@@ -134,7 +134,10 @@ Page({
         longitude: center.longitude,
         scale: points.length > 1 ? 4 : 9,
         markers,
-        points,
+        // include-points 传空数组会让腾讯地图 SDK 的 fitBounds 崩
+        // （Cannot read properties of undefined (reading 'lat')），
+        // 没有坐标时给它一个中心点，视野和原来一样。
+        points: points.length ? points : [center],
       },
     });
   },

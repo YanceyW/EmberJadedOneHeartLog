@@ -24,7 +24,10 @@
         <view class="cap-content">{{capView.content}}</view>
         <view class="voice" wx:if="{{capView.voiceUrl}}">
           <view class="voice-line" bindtap="togglePlayView">
-            <text class="voice-play">{{viewPlaying ? "‖" : "▶"}}</text>
+            <view class="voice-play">
+              <view class="ico-pause" wx:if="{{viewPlaying}}"></view>
+              <view class="ico-play" wx:else></view>
+            </view>
             <text class="voice-label">{{viewPlaying ? "正在播放" : "听一段语音"}}</text>
             <text class="voice-pos">{{playPosText}} / {{capView.voiceText}}</text>
           </view>
@@ -61,7 +64,10 @@
                 <text class="rec-hint">正在上传 {{uploadPercent}}%</text>
               </block>
               <block wx:else>
-                <view class="rec-play" bindtap="togglePlayDraft">{{voicePlaying ? "‖" : "▶"}}</view>
+                <view class="rec-play" bindtap="togglePlayDraft">
+                  <view class="ico-pause" wx:if="{{voicePlaying}}"></view>
+                  <view class="ico-play" wx:else></view>
+                </view>
                 <text class="rec-time">{{voiceText}}</text>
                 <text class="rec-hint">{{voicePlaying ? "正在试听" : (voiceFileID ? "已上传" : "封存时上传")}}</text>
               </block>

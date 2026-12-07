@@ -129,8 +129,29 @@ page {
 
 .voice-play {
   width: 44rpx;
-  text-align: center;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 播放 / 暂停图标用 CSS 画，不再用 ▶ 和 ‖ 字符：
+   ‖（U+2016）在很多字体里是两条极细的线，和三角形对不齐，看着像坏图。 */
+.ico-play {
+  width: 0;
+  height: 0;
+  margin-left: 4rpx;
+  border-left: 16rpx solid currentColor;
+  border-top: 10rpx solid transparent;
+  border-bottom: 10rpx solid transparent;
+}
+
+.ico-pause {
+  width: 14rpx;
+  height: 20rpx;
+  border-left: 5rpx solid currentColor;
+  border-right: 5rpx solid currentColor;
+  box-sizing: border-box;
 }
 
 .voice-label {
@@ -290,6 +311,20 @@ page {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+/* 同上：三角形和暂停条都用 CSS 画，两者居中一致 */
+.rec-play .ico-play {
+  border-left-width: 18rpx;
+  border-top-width: 11rpx;
+  border-bottom-width: 11rpx;
+}
+
+.rec-play .ico-pause {
+  width: 18rpx;
+  height: 24rpx;
+  border-left-width: 6rpx;
+  border-right-width: 6rpx;
 }
 
 .rec-error {
