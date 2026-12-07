@@ -1,6 +1,7 @@
 {
   "component": true,
   "usingComponents": {
+    "date-picker": "/components/date-picker/index",
     "remind-picker": "/components/remind-picker/index"
   }
 }

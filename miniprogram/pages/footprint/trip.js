@@ -133,7 +133,7 @@ Page({
     const field = event.currentTarget.dataset.field;
     const trip = this.data.trip;
     if (!trip || !field) return;
-    const value = event.detail.value;
+    const value = event.detail.solar;
     const startDate = field === "startDate" ? value : trip.startDate;
     const endDate = field === "endDate" ? value : trip.endDate;
     if (startDate > endDate) {
@@ -194,7 +194,11 @@ Page({
           wx.saveImageToPhotosAlbum({
             filePath: path,
             success: () => wx.showToast({ title: "已保存", icon: "none" }),
-            fail: () => wx.showToast({ title: "保存失败，检查相册权限", icon: "none" }),
+            fail: (error) => {
+              if (!privacy.guideAuthError(error, "保存到相册")) {
+                wx.showToast({ title: "保存失败，请稍后再试", icon: "none" });
+              }
+            },
           });
         },
       });

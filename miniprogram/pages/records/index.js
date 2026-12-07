@@ -1,13 +1,15 @@
 const app = getApp();
-const { addDays, anniversaryIndex, anniversaryOn, chineseDate, diffDays, displayDate, displayFullDate, nextOccurrence, pad, todayString } = require("../../utils/date");
-const { birthdayPhrase } = require("../../utils/birthday");
-const { birthFrom, birthText, buildBirth, indexFromBirth } = require("../../utils/lunar");
+const { addDays, diffDays, displayDate, displayFullDate, pad, todayString } = require("../../utils/date");
+const { birthdayPhrase, nextBirthday } = require("../../utils/birthday");
+const { lunarToSolar } = require("../../utils/lunar");
+const { nextOccurrenceOf, occurrenceIndex } = require("../../utils/occurrence");
 const { getSheetInset, getTabClearance, watchTabClearance } = require("../../utils/layout");
 const { setOverlay } = require("../../utils/overlay");
 const { defaultRemind, normalizeRemind } = require("../../utils/remind");
 const subscribe = require("../../utils/subscribe");
 const uploader = require("../../utils/upload");
 const privacy = require("../../utils/privacy");
+const upcoming = require("../../utils/upcoming");
 
 const TYPES = [
   { key: "anniversary", name: "纪念日" },
@@ -20,12 +22,6 @@ const TYPES = [
 
 const ADD_TYPES = TYPES.filter((item) => item.key !== "capsule").concat([{ key: "decision", name: "一起决定" }]);
 const DECISION_NAMES = { eat: "吃什么", go: "去哪", do: "做什么", other: "一起决定" };
-
-function readChineseDate(text) {
-  const matched = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(text || ""));
-  if (!matched) return null;
-  return { year: Number(matched[1]), month: Number(matched[2]), day: Number(matched[3]) };
-}
 
 function storageKey(openid) {
   return `records-view:${openid || "local"}`;
@@ -159,30 +155,38 @@ Component({
 
     render() {
       const today = todayString();
-      const year = Number(today.slice(0, 4));
       const rows = [];
       (this.session.anniversaries || []).forEach((item) => {
-        const thisYear = anniversaryOn(year, item.month, item.day);
-        const next = item.yearly === false ? thisYear : thisYear >= today ? thisYear : anniversaryOn(year + 1, item.month, item.day);
-        const count = item.yearly !== false ? anniversaryIndex(item.year, item.month, item.day, today) : 0;
+        const next = nextOccurrenceOf(item, today);
+        const count = occurrenceIndex(item, today);
+        const total = upcoming.totalDays(item, today);
+        const daysLeft = next ? diffDays(today, next) : 0;
         rows.push({
           id: item._id,
           kind: "anniversary",
           kindName: "纪念日",
-          date: next,
+          date: next || today,
           title: count ? `${item.title} · 第${count}个` : item.title,
-          label: displayDate(next),
+          label: next ? displayDate(next) : "日期未定",
+          rightBig: next ? (daysLeft === 0 ? "就是今天" : `还有 ${daysLeft} 天`) : "",
+          rightSmall: total ? `已相伴 ${total} 天` : "",
         });
       });
       (this.session.birthdays || []).forEach((item) => {
         const info = birthdayPhrase(item, today);
+        const birth = item.calendar === "lunar"
+          ? lunarToSolar(item.year, item.month, item.day, item.leap)
+          : `${item.year}-${pad(item.month)}-${pad(item.day)}`;
+        const total = /^\d{4}-\d{2}-\d{2}$/.test(birth) ? diffDays(birth, today) + 1 : 0;
         rows.push({
           id: item._id,
           kind: "birthday",
           kindName: "生日",
           date: info.date || today,
           title: item.title,
-          label: info.text || "生日",
+          label: info.date ? displayDate(info.date) : "生日",
+          rightBig: info.date ? (info.days === 0 ? "就是今天" : `还有 ${info.days} 天`) : "",
+          rightSmall: total > 0 ? `已出生 ${total} 天 · ${info.age} 岁` : "",
         });
       });
       if ((this.session.periods || []).length) {
@@ -495,6 +499,11 @@ Component({
     onForm(event) {
       const key = event.currentTarget.dataset.key;
       this.setData({ [`form.${key}`]: event.detail.value });
+    },
+
+    onDatePick(event) {
+      const key = event.currentTarget.dataset.key;
+      this.setData({ [`form.${key}`]: event.detail.solar });
       if (key === "date") {
         this.syncRemindDate();
       }
@@ -506,7 +515,7 @@ Component({
       if (value === "true") value = true;
       if (value === "false") value = false;
       this.setData({ [`form.${key}`]: value });
-      if (key === "yearly" || key === "calendar") {
+      if (key === "yearly") {
         this.syncRemindDate();
       }
     },
@@ -518,19 +527,14 @@ Component({
         return /^\d{4}-\d{2}-\d{2}$/.test(form.date || "") ? form.date : "";
       }
       if (sheet === "birthday") {
-        if (form.calendar === "lunar" || !form.month || !form.day) {
-          return "";
-        }
-        return nextOccurrence(form.month, form.day, today);
+        const next = nextBirthday(form, today);
+        return next ? next.date : "";
       }
       if (sheet === "anniversary") {
         if (!form.month || !form.day) {
           return "";
         }
-        if (form.yearly === false) {
-          return anniversaryOn(form.year || Number(today.slice(0, 4)), form.month, form.day);
-        }
-        return nextOccurrence(form.month, form.day, today);
+        return nextOccurrenceOf(form, today);
       }
       return "";
     },
@@ -546,14 +550,16 @@ Component({
     openBirthday(id) {
       const found = (this.session.birthdays || []).find((item) => item._id === id);
       const today = todayString();
+      const calendar = found && found.calendar === "lunar" ? "lunar" : "solar";
       const year = found ? found.year : Number(today.slice(0, 4));
       const month = found ? found.month : Number(today.slice(5, 7));
       const day = found ? found.day : Number(today.slice(8, 10));
-      const calendar = found && found.calendar === "lunar" ? "lunar" : "solar";
       const leap = !!(found && found.leap);
-      const code = calendar === "lunar" ? `${year}-${leap ? "L" : ""}${pad(month)}-${pad(day)}` : `${year}-${pad(month)}-${pad(day)}`;
-      const birthIndex = indexFromBirth(calendar, code) || buildBirth([0, 80, 0, 0]).index;
-      const built = buildBirth(birthIndex);
+      const solarDate = found && found.solarDate
+        ? found.solarDate
+        : calendar === "lunar"
+          ? lunarToSolar(year, month, day, leap)
+          : `${year}-${pad(month)}-${pad(day)}`;
       this.setData({
         sheet: "birthday",
         form: {
@@ -565,64 +571,22 @@ Component({
           day,
           calendar,
           leap,
-          dateText: calendar === "lunar" ? birthText("lunar", code) : chineseDate(year, month, day),
-          anniversaryDate: `${year}-${pad(month)}-${pad(day)}`,
-          birthRange: built.range,
-          birthIndex: built.index,
+          anniversaryDate: solarDate || today,
           remind: found ? normalizeRemind(found.remind) : defaultRemind(0),
         },
       });
       this.syncRemindDate();
     },
 
-    onBirthdayColumn(event) {
-      const birthIndex = (this.data.form.birthIndex || []).slice();
-      birthIndex[event.detail.column] = event.detail.value;
-      if (event.detail.column < 3) birthIndex[3] = 0;
-      if (event.detail.column < 2) birthIndex[2] = 0;
-      const built = buildBirth(birthIndex);
-      this.setData({ "form.birthRange": built.range, "form.birthIndex": built.index });
-    },
-
-    onBirthdayLunar(event) {
-      const picked = birthFrom(event.detail.value);
-      const matched = /^(\d{4})-(L)?(\d{2})-(\d{2})$/.exec(picked.date || "");
-      if (!matched) return;
+    onBirthdayPick(event) {
+      const picked = event.detail;
       this.setData({
-        "form.year": Number(matched[1]),
-        "form.month": Number(matched[3]),
-        "form.day": Number(matched[4]),
-        "form.leap": !!matched[2],
-        "form.dateText": birthText("lunar", picked.date),
-        "form.birthIndex": picked.index,
-      });
-      this.syncRemindDate();
-    },
-
-    onAnniversaryDate(event) {
-      const value = event.detail.value || "";
-      this.setData({
-        "form.year": Number(value.slice(0, 4)),
-        "form.month": Number(value.slice(5, 7)),
-        "form.day": Number(value.slice(8, 10)),
-        "form.anniversaryDate": value,
-        "form.dateText": chineseDate(Number(value.slice(0, 4)), Number(value.slice(5, 7)), Number(value.slice(8, 10))),
-      });
-      this.syncRemindDate();
-    },
-
-    onAnniversaryText(event) {
-      const parsed = readChineseDate(event.detail.value);
-      if (!parsed) {
-        wx.showToast({ title: "写成 2018年11月26日", icon: "none" });
-        return;
-      }
-      this.setData({
-        "form.year": parsed.year,
-        "form.month": parsed.month,
-        "form.day": parsed.day,
-        "form.anniversaryDate": `${parsed.year}-${pad(parsed.month)}-${pad(parsed.day)}`,
-        "form.dateText": chineseDate(parsed.year, parsed.month, parsed.day),
+        "form.calendar": picked.calendar,
+        "form.year": picked.year,
+        "form.month": picked.month,
+        "form.day": picked.day,
+        "form.leap": !!picked.leap,
+        "form.anniversaryDate": picked.solar,
       });
       this.syncRemindDate();
     },
@@ -630,9 +594,16 @@ Component({
     openAnniversary(id) {
       const found = (this.session.anniversaries || []).find((item) => item._id === id);
       const today = todayString();
+      const calendar = found && found.calendar === "lunar" ? "lunar" : "solar";
       const year = found && found.year ? found.year : Number(today.slice(0, 4));
       const month = found ? found.month : Number(today.slice(5, 7));
       const day = found ? found.day : Number(today.slice(8, 10));
+      const leap = !!(found && found.leap);
+      const solarDate = found && found.solarDate
+        ? found.solarDate
+        : calendar === "lunar"
+          ? lunarToSolar(year, month, day, leap)
+          : `${year}-${pad(month)}-${pad(day)}`;
       this.setData({
         sheet: "anniversary",
         form: {
@@ -642,11 +613,25 @@ Component({
           year,
           month,
           day,
+          calendar,
+          leap,
           yearly: found ? found.yearly !== false : true,
-          dateText: chineseDate(year, month, day),
-          anniversaryDate: `${year}-${pad(month)}-${pad(day)}`,
+          anniversaryDate: solarDate || today,
           remind: found ? normalizeRemind(found.remind) : defaultRemind(0),
         },
+      });
+      this.syncRemindDate();
+    },
+
+    onAnniversaryPick(event) {
+      const picked = event.detail;
+      this.setData({
+        "form.calendar": picked.calendar,
+        "form.year": picked.year,
+        "form.month": picked.month,
+        "form.day": picked.day,
+        "form.leap": !!picked.leap,
+        "form.anniversaryDate": picked.solar,
       });
       this.syncRemindDate();
     },
@@ -695,10 +680,6 @@ Component({
       });
     },
 
-    onWishDoneDate(event) {
-      this.setData({ "form.completedAt": event.detail.value });
-    },
-
     onWishPlace(event) {
       this.setData({ "form.place": event.detail.value });
     },
@@ -706,7 +687,7 @@ Component({
     async pickWishPhoto() {
       const allowed = await privacy.ensurePrivacy();
       if (!allowed) {
-        wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+        wx.showToast({ title: "需要先同意隐私协议", icon: "none" });
         return;
       }
       wx.chooseMedia({
@@ -746,6 +727,12 @@ Component({
             wx.showToast({ title: "照片已加进相册", icon: "none" });
           } finally {
             wx.hideLoading();
+          }
+        },
+        fail: (error) => {
+          const detail = String((error && error.errMsg) || "");
+          if (!/cancel/i.test(detail)) {
+            wx.showToast({ title: "打开相册失败，请稍后再试", icon: "none" });
           }
         },
       });
@@ -802,7 +789,8 @@ Component({
       }
       const asked = subscribe.request(["decision"]);
       await asked;
-      const result = await app.call("voteDecision", { id, optionId });      if (!result.ok) {
+      const result = await app.call("voteDecision", { id, optionId });
+      if (!result.ok) {
         wx.showToast({ title: result.message, icon: "none" });
         return;
       }
@@ -842,19 +830,19 @@ Component({
     },
 
     async saveBirthday() {
-      const asked = subscribe.request(["birthday"]);
+      const asked = this.data.form.remind && this.data.form.remind.enabled ? subscribe.request(["birthday"]) : null;
       this.afterSave(await app.call("saveBirthday", this.data.form));
       await asked;
     },
 
     async saveAnniversary() {
-      const asked = subscribe.request(["anniversary"]);
+      const asked = this.data.form.remind && this.data.form.remind.enabled ? subscribe.request(["anniversary"]) : null;
       this.afterSave(await app.call("saveAnniversary", this.data.form));
       await asked;
     },
 
     async saveSchedule() {
-      const asked = subscribe.request(["schedule", "note"]);
+      const asked = this.data.form.remind && this.data.form.remind.enabled ? subscribe.request(["schedule", "note"]) : null;
       this.afterSave(await app.call("saveSchedule", this.data.form));
       await asked;
     },

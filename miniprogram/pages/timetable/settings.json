@@ -1,3 +1,7 @@
 {
-  "navigationBarTitleText": "课程表设置"
+  "navigationBarTitleText": "课程表设置",
+  "usingComponents": {
+    "date-picker": "/components/date-picker/index",
+    "time-picker": "/components/time-picker/index"
+  }
 }

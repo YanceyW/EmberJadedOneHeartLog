@@ -21,7 +21,7 @@
       <view class="section-title">回家周</view>
       <switch checked="{{homeCycle.enabled}}" color="#e9899a" bindchange="toggleHome" />
     </view>
-    <view class="muted">打开后课表页会显示这周上课还是回家；关掉就只显示课表。</view>
+    <view class="muted">打开后课表页会显示这周是上课还是回家周。回家周只停周六日，周一到周五照常上课。关掉就只显示课表。</view>
     <block wx:if="{{homeCycle.enabled}}">
       <view class="row">
         <view class="row-label">多久一次</view>
@@ -37,9 +37,7 @@
       </view>
       <view class="row">
         <view class="row-label">从这周开始算</view>
-        <picker mode="date" value="{{homeCycle.anchor}}" bindchange="onAnchor">
-          <view class="picker-val">{{homeCycle.anchor}}</view>
-        </picker>
+        <date-picker value="{{homeCycle.anchor}}" compact custom-class="picker-val" bind:change="onAnchor" />
       </view>
       <view class="row">
         <view class="row-label muted">{{overrideText}}</view>
@@ -91,16 +89,16 @@
           <view class="period-times">
             <view class="time-field">
               <input class="time-input" type="text" maxlength="5" value="{{item.start}}" data-index="{{index}}" data-key="start" bindfocus="onTimeFocus" bindinput="onTimeInput" bindblur="onTimeBlur" />
-              <picker class="time-picker" mode="time" value="{{item.start}}" data-index="{{index}}" data-key="start" bindchange="onTime">
-                <view class="time-caret">▾</view>
-              </picker>
+              <time-picker use-slot compact value="{{item.start}}" data-index="{{index}}" data-key="start" bind:change="onTime">
+                <view class="time-caret">{{item.startShi}}<text class="time-caret-arrow">▾</text></view>
+              </time-picker>
             </view>
             <text class="dash">–</text>
             <view class="time-field">
               <input class="time-input" type="text" maxlength="5" value="{{item.end}}" data-index="{{index}}" data-key="end" bindfocus="onTimeFocus" bindinput="onTimeInput" bindblur="onTimeBlur" />
-              <picker class="time-picker" mode="time" value="{{item.end}}" data-index="{{index}}" data-key="end" bindchange="onTime">
-                <view class="time-caret">▾</view>
-              </picker>
+              <time-picker use-slot compact value="{{item.end}}" data-index="{{index}}" data-key="end" bind:change="onTime">
+                <view class="time-caret">{{item.endShi}}<text class="time-caret-arrow">▾</text></view>
+              </time-picker>
             </view>
             <view class="group-chip" data-index="{{index}}" bindtap="cycleGroup">{{item.groupName}}</view>
           </view>

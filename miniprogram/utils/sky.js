@@ -108,8 +108,8 @@ function moonMoment(now, moonrise, moonset) {
   return { left: placed.left, top: placed.top, x, y };
 }
 
-/** 和风月相名。缺省时按日期在八相里轮换。 */
-function moonPhaseKey(name, date) {
+/** 和风月相名。缺省时返回空字符串，由 utils/moon.js 按农历算真实月相。 */
+function moonPhaseKey(name) {
   const text = String(name || "");
   if (text.indexOf("新月") >= 0) return "new";
   if (text.indexOf("峨眉") >= 0 || text.indexOf("蛾眉") >= 0) return "wax-crescent";
@@ -119,10 +119,7 @@ function moonPhaseKey(name, date) {
   if (text.indexOf("亏凸") >= 0) return "wan-gibbous";
   if (text.indexOf("下弦") >= 0) return "last";
   if (text.indexOf("残月") >= 0) return "wan-crescent";
-  const start = new Date(date.getFullYear(), 0, 0);
-  const day = Math.floor((date - start) / 86400000);
-  const keys = ["new", "wax-crescent", "first", "wax-gibbous", "full", "wan-gibbous", "last", "wan-crescent"];
-  return keys[Math.floor(((day % 30) / 30) * 8) % 8];
+  return "";
 }
 
 function needsCanvas(kind) {
@@ -326,10 +323,10 @@ function createCast(spec) {
       cast.clouds.push(makeCloud(width, height, CLOUD_BANDS[index], windy));
     }
   }
-  if (kind === "sun") {
+  if (kind === "sun" || kind === "fog") {
     for (let index = 0; index < 18; index += 1) cast.motes.push(makeMote(width, height));
   }
-  if (kind === "sun") {
+  if (kind === "sun" || kind === "fog") {
     for (let index = 0; index < 36; index += 1) cast.stars.push(makeStar(width, height));
   } else if (kind === "cloud") {
     for (let index = 0; index < 14; index += 1) cast.stars.push(makeStar(width, height));
@@ -340,10 +337,13 @@ function createCast(spec) {
     for (let index = 0; index < 8; index += 1) cast.leaves.push(makeLeaf(width, height, colors[index % colors.length]));
   }
   if (kind === "fog") {
+    // 雾天底下是一张完整的晴天（夜里是晴夜），雾只是盖在上面的一层，抹开就看得见
     cast.veils = [
-      { y: 0.12, h: 0.4, alpha: 0.2, drift: 10, x: 0 },
-      { y: 0.38, h: 0.46, alpha: 0.32, drift: 18, x: 30 },
-      { y: 0.66, h: 0.4, alpha: 0.16, drift: 8, x: -20 },
+      { y: 0.04, h: 0.5, alpha: 0.22, drift: 8, x: 0 },
+      { y: 0.22, h: 0.56, alpha: 0.3, drift: 14, x: 24 },
+      { y: 0.4, h: 0.6, alpha: 0.34, drift: 20, x: -18 },
+      { y: 0.6, h: 0.52, alpha: 0.28, drift: 12, x: 36 },
+      { y: 0.78, h: 0.44, alpha: 0.2, drift: 6, x: -30 },
     ];
   }
   return cast;
@@ -669,8 +669,9 @@ function stepCast(cast, dt, edges) {
   for (let index = cast.holes.length - 1; index >= 0; index -= 1) {
     const hole = cast.holes[index];
     hole.x += wind * 16 * cast.gustDir * step;
-    hole.r += 10 * step;
-    hole.alpha -= 0.12 * step;
+    // 洞会慢慢被雾重新合上，约 20 秒回到看不见
+    hole.r += 4 * step;
+    hole.alpha -= 0.05 * step;
     if (hole.alpha <= 0.04) cast.holes.splice(index, 1);
   }
   stepSplashes(cast, step);
@@ -1099,8 +1100,11 @@ function skyColors(kind, phase) {
     return ["#4f7aa8", "#93b3cd", "#e8eef4"];
   }
   if (kind === "fog") {
-    if (night) return ["#232a34", "#454d58", "#6a717a"];
-    return ["#6d7c8a", "#9aa7b2", "#cfd6da"];
+    // 底色跟晴天一致：雾只是盖在晴天上面的一层，抹开就能看到后面的太阳
+    if (night) return skyColors("sun", "night");
+    if (dawn) return skyColors("sun", "dawn");
+    if (dusk) return skyColors("sun", "dusk");
+    return skyColors("sun", "day");
   }
   if (kind === "storm") return night ? ["#0b101a", "#18202e", "#2a3646"] : ["#222c3c", "#3d4c60", "#5b6b80"];
   if (night) return ["#0e1521", "#1f2b3b", "#35455a"];
@@ -1180,8 +1184,8 @@ function paintCast(ctx, cast, phase, focus, edges, moon, options) {
   ctx.lineCap = "round";
   ctx.globalCompositeOperation = "source-over";
   paintSkyFill(ctx, cast, phase);
-  if (cast.kind === "sun" && !night) paintDaySun(ctx, cast, phase, point);
-  if (night && (cast.kind === "sun" || cast.kind === "cloud")) {
+  if ((cast.kind === "sun" || cast.kind === "fog") && !night) paintDaySun(ctx, cast, phase, point);
+  if (night && (cast.kind === "sun" || cast.kind === "cloud" || cast.kind === "fog")) {
     paintNightSky(ctx, cast, { x: moonPoint.x, y: moonPoint.y }, moonPoint.phase);
   }
   for (let index = 0; index < cast.clouds.length; index += 1) paintCloud(ctx, cast.clouds[index], phase);

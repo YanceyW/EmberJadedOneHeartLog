@@ -1,6 +1,7 @@
 {
   "navigationBarTitleText": "时光胶囊",
   "usingComponents": {
+    "date-picker": "/components/date-picker/index",
     "remind-picker": "/components/remind-picker/index"
   }
 }

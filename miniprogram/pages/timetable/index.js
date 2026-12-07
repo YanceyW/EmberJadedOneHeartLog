@@ -223,12 +223,15 @@ Page({
             };
           }
           const lesson = found[`${day.day}-${entry.index}`];
-          const text = lesson ? lesson.text || "" : "";
+          // 回家周只停周六日，周一到周五照常显示
+          const off = this.state === "home" && day.weekend;
+          const text = off ? "" : (lesson ? lesson.text || "" : "");
           return {
             day: day.day,
             period: entry.index,
             disabled: false,
             text,
+            off,
             empty: !text,
             tone: text ? this.toneOf(text, lesson, colors, auto) : -1,
             isToday: day.isToday,
@@ -336,7 +339,7 @@ Page({
       return;
     }
     wx.showActionSheet({
-      itemList: ["本周上课", "本周回家", "跟随轮换"],
+      itemList: ["本周上课", "本周回家（周末停课）", "跟随轮换"],
       success: (res) => {
         const weekStates = { ...(this.timetable.weekStates || {}) };
         if (res.tapIndex === 2) {
@@ -401,7 +404,7 @@ Page({
     this.cloudWarned = true;
     wx.showModal({
       title: "颜色没存上",
-      content: "云函数还是旧版本，重新部署 cloudfunctions/api 之后就能记住颜色。",
+      content: "请稍后再试。",
       showCancel: false,
     });
   },

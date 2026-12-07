@@ -161,15 +161,15 @@
           <view class="list-block" wx:if="{{anniversaries.length}}">
             <view class="list-head">纪念日</view>
             <view class="day-row" wx:for="{{anniversaries}}" wx:key="title">
-              <view>{{item.month}} 月 {{item.day}} 日 · {{item.title}}</view>
+              <view>{{item.calendar === 'lunar' ? '农历' : ''}}{{item.month}} 月 {{item.day}} 日 · {{item.title}}</view>
               <view class="muted">{{item.times > 1 ? "第 " + item.times + " 次" : "第一次"}} · {{item.daysText}}</view>
             </view>
           </view>
           <view class="list-block" wx:if="{{birthdays.length}}">
             <view class="list-head">生日</view>
             <view class="day-row" wx:for="{{birthdays}}" wx:key="title">
-              <view>{{item.month}} 月 {{item.day}} 日 · {{item.title}}</view>
-              <view class="muted">{{item.calendar === 'lunar' ? "农历" : item.times + " 岁"}} {{item.daysText}}</view>
+              <view>{{item.calendar === 'lunar' ? '农历' : ''}}{{item.month}} 月 {{item.day}} 日 · {{item.title}}</view>
+              <view class="muted">{{item.calendar === 'lunar' ? "农历生日" : item.times + " 岁"}} {{item.daysText}}</view>
             </view>
           </view>
         </block>

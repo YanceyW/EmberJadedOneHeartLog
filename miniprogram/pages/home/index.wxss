@@ -85,6 +85,18 @@
   display: block;
   z-index: 0;
   border-radius: inherit;
+  /* 画布只负责画，不接收点击；同层渲染退化成原生层时也不会挡住地名和其它按钮 */
+  pointer-events: none;
+}
+
+.place-wrap {
+  position: relative;
+}
+
+.place-caret {
+  margin-left: 8rpx;
+  font-size: 22rpx;
+  opacity: 0.75;
 }
 
 .sky-fallback {
@@ -387,6 +399,29 @@
 
 .note {
   margin-top: 16rpx;
+}
+
+/* ---------- 临近 ---------- */
+.next-row {
+  padding: 14rpx 0;
+  border-top: 1rpx solid #f3e6e2;
+}
+
+.next-row:first-of-type {
+  border-top: none;
+  padding-top: 10rpx;
+}
+
+.next-main {
+  font-size: 30rpx;
+  color: #5c463f;
+  line-height: 1.4;
+}
+
+.next-when {
+  margin-top: 4rpx;
+  font-size: 24rpx;
+  color: #a8787f;
 }
 
 .ask {

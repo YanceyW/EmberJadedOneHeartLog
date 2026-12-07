@@ -3,9 +3,11 @@
  * 日期列按目标日算出来，选中后换算成 leadDays，所以生日这类每年滚动也不会失效。
  */
 const { addDays, diffDays, todayString } = require("./date");
+const { shichenName } = require("./time");
+const { buildTimeWheel } = require("./time-wheel");
 
 const SPAN = 30;
-const MINUTE_STEP = 5;
+const MINUTE_STEP = 1;
 
 const OFF = { enabled: false, leadDays: 1, hour: 9, minute: 0 };
 const FALLBACK = { enabled: true, leadDays: 1, hour: 9, minute: 0 };
@@ -28,7 +30,7 @@ function normalizeRemind(value) {
     return { ...OFF };
   }
   const minute = Number.isFinite(Number(value.minute))
-    ? clampNumber(Math.round(Number(value.minute) / MINUTE_STEP) * MINUTE_STEP, 0, 55, FALLBACK.minute)
+    ? clampNumber(value.minute, 0, 59, FALLBACK.minute)
     : FALLBACK.minute;
   return {
     enabled: value.enabled !== false,
@@ -39,7 +41,7 @@ function normalizeRemind(value) {
 }
 
 function clockText(remind) {
-  return `${pad(remind.hour)}:${pad(remind.minute)}`;
+  return `${pad(remind.hour)}:${pad(remind.minute)}（${shichenName(remind.hour)}）`;
 }
 
 /** 新建记录时的默认时机：默认早上 9 点。 */
@@ -80,21 +82,14 @@ function buildPicker(remind, targetDate) {
   for (let offset = SPAN; offset >= 0; offset -= 1) {
     dates.push(addDays(target, -offset));
   }
-  const hours = [];
-  for (let hour = 0; hour < 24; hour += 1) {
-    hours.push(pad(hour));
-  }
-  const minutes = [];
-  for (let minute = 0; minute < 60; minute += MINUTE_STEP) {
-    minutes.push(pad(minute));
-  }
+  const timeWheel = buildTimeWheel(`${pad(value.hour)}:${pad(value.minute)}`);
   const wanted = addDays(target, -value.leadDays);
   const dateIndex = dates.indexOf(wanted);
   return {
-    range: [dates.map((text) => dateLabel(text, target)), hours, minutes],
+    range: [dates.map((text) => dateLabel(text, target)), timeWheel.range[0], timeWheel.range[1]],
     dates,
     target,
-    index: [dateIndex < 0 ? dates.length - 1 : dateIndex, value.hour, Math.round(value.minute / MINUTE_STEP)],
+    index: [dateIndex < 0 ? dates.length - 1 : dateIndex, value.hour, value.minute],
   };
 }
 
@@ -107,7 +102,7 @@ function fromPicker(dates, picked, targetDate) {
     enabled: true,
     leadDays: clampNumber(Math.abs(diffDays(chosen, target)), 0, SPAN, 0),
     hour: clampNumber(picked && picked[1], 0, 23, FALLBACK.hour),
-    minute: clampNumber(picked && picked[2], 0, 11, 0) * MINUTE_STEP,
+    minute: clampNumber(picked && picked[2], 0, 59, 0),
   };
 }
 

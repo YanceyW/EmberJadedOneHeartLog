@@ -3,6 +3,17 @@ const cloud = require("wx-server-sdk");
 const crypto = require("crypto");
 const https = require("https");
 const zlib = require("zlib");
+const {
+  nextOccurrenceOf,
+  occursOn,
+  occurrenceIndexOn,
+  occurrenceInSolarYear,
+  firstOccurrenceSolar,
+  lunarLeapMonth,
+  lunarToSolar,
+  lunarYearOf,
+  solarOccurrence,
+} = require("./occurrence");
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 
@@ -35,6 +46,21 @@ const MALE_ROLES = ["男友", "未婚夫", "丈夫"];
 const FEMALE_ROLES = ["女友", "未婚妻", "妻子"];
 const PARTNER_ROLES = MALE_ROLES.concat(FEMALE_ROLES);
 const PROMPT_VERSION = 3;
+const DEFAULT_ERROR = "操作没成功，请稍后再试";
+const TECHNICAL_ERROR =
+  /document\.|database|FailedOperation|Cannot create field|errCode|errno|request fail|:fail|ECONN|ETIMEDOUT|socket|Mongo|TypeError|ReferenceError|SyntaxError|cloud\.|callFunction|sdk|stack|undefined is not|null is not|openapi|subscribeMessage|gettemplate|AppSecret|集合|数据库|云存储|fileID|OPENID|appid|secret|token|环境变量|小程序后台|微信接口|模板/i;
+
+/** 底层数据库/SDK 报错只写日志，不把英文堆栈和配置细节展示给用户。 */
+function publicErrorMessage(error, fallback) {
+  const text = String((error && error.message) || "").trim();
+  if (!text) {
+    return fallback || DEFAULT_ERROR;
+  }
+  if (TECHNICAL_ERROR.test(text) || !/[\u4e00-\u9fa5]/.test(text)) {
+    return fallback || DEFAULT_ERROR;
+  }
+  return text.slice(0, 80);
+}
 
 exports.main = async (event) => {
   // 定时触发器没有用户身份，先处理掉。
@@ -43,7 +69,7 @@ exports.main = async (event) => {
       await ensureCollections();
       const result = await remindTick();
       // 每天凌晨顺手看一眼有没有新一年的放假安排（内部还有 7 天节流）。
-      if (shanghaiHour() === 4) {
+      if (shanghaiHour() === 4 && shanghaiMinute() === 0) {
         try {
           await syncHolidays({ force: false });
         } catch (error) {
@@ -53,12 +79,12 @@ exports.main = async (event) => {
       return result;
     } catch (error) {
       console.error("定时提醒失败", error);
-      return { ok: false, message: error.message || "定时提醒失败" };
+      return { ok: false, message: publicErrorMessage(error, "定时提醒失败") };
     }
   }
   const { OPENID } = cloud.getWXContext();
-  if (!OPENID) {
-    return { ok: false, message: "没有拿到微信身份" };
+  if (!OPENID && event.action !== "inspectTemplates") {
+    return { ok: false, message: "微信登录状态失效，请重新打开小程序" };
   }
   try {
     await ensureCollections();
@@ -131,6 +157,8 @@ exports.main = async (event) => {
         return await grantSubscribe(OPENID, event.keys);
       case "testPush":
         return await testPush(OPENID, event);
+      case "inspectTemplates":
+        return await inspectTemplates();
       case "clearMyData":
         return await clearMyData(OPENID);
       case "weather":
@@ -210,11 +238,11 @@ exports.main = async (event) => {
       case "exportData":
         return await exportData(OPENID);
       default:
-        return { ok: false, message: "未知操作" };
+        return { ok: false, message: "操作失败了，请稍后再试" };
     }
   } catch (error) {
     console.error(event.action, error);
-    return { ok: false, message: error.message || "服务异常" };
+    return { ok: false, message: publicErrorMessage(error) };
   }
 };
 
@@ -300,7 +328,7 @@ async function settleUsers(list) {
       patch[key] = keep[key];
     }
   });
-  await db.collection("users").doc(keep._id).update({ data: patch });
+  await db.collection("users").doc(keep._id).update({ data: replaceFields(patch) });
   const extras = list.filter((item) => item._id !== keep._id);
   await Promise.all(extras.map((item) => db.collection("users").doc(item._id).remove().catch(() => {})));
   return { ...keep, ...patch };
@@ -350,12 +378,26 @@ async function settleUser(openid) {
   return await settleUsers(list);
 }
 
+/**
+ * update 传普通对象时云端只会合并子字段：旧值是布尔或空值时会报
+ * “Cannot create field”，数组和对象想整体覆盖也不可靠。统一用 set 替换。
+ */
+function replaceFields(data) {
+  const next = {};
+  Object.keys(data || {}).forEach((key) => {
+    const value = data[key];
+    const replace = Array.isArray(value) || (value && typeof value === "object" && value.constructor === Object);
+    next[key] = replace ? _.set(value) : value;
+  });
+  return next;
+}
+
 /** 写自己资料。万一写的那一刻主记录刚被合并掉，就重取一次再写。 */
 async function updateUser(openid, user, data) {
-  const res = await db.collection("users").doc(user._id).update({ data });
+  const res = await db.collection("users").doc(user._id).update({ data: replaceFields(data) });
   if (res && res.stats && !res.stats.updated) {
     const fresh = await ensureUser(openid);
-    await db.collection("users").doc(fresh._id).update({ data });
+    await db.collection("users").doc(fresh._id).update({ data: replaceFields(data) });
   }
 }
 
@@ -477,7 +519,7 @@ function readRemind(value) {
     return { enabled: false, leadDays: 1, hour: 9, minute: 0 };
   }
   const minute = Number.isFinite(Number(value.minute))
-    ? clampNumber(Math.round(Number(value.minute) / 5) * 5, 0, 55, 0)
+    ? clampNumber(value.minute, 0, 59, 0)
     : 0;
   return {
     enabled: value.enabled !== false,
@@ -495,11 +537,15 @@ function cleanBirthDate(calendar, value) {
   return /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(text) ? text : "";
 }
 
-/** 生日时辰统一成「子时 23:00-01:00」这一种写法。 */
+/** 出生时间统一成「未时 14:30」；旧数据「未时 13:00-15:00」取开始时间。 */
 function cleanBirthHour(value) {
   const text = String(value || "").trim();
-  const matched = /^(子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时 ([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-4]):[0-5]\d$/.exec(text);
-  return matched ? text : "";
+  const exact = /^(子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时 ([01]\d|2[0-3]):[0-5]\d$/.exec(text);
+  if (exact) {
+    return text;
+  }
+  const range = /^(子|丑|寅|卯|辰|巳|午|未|申|酉|戌|亥)时 ([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-4]):([0-5]\d)$/.exec(text);
+  return range ? `${range[1]}时 ${range[2]}:${range[3]}` : "";
 }
 
 function formatLunarText(code) {
@@ -561,6 +607,14 @@ async function saveProfile(openid, event) {
     data.avatarFileID = String(event.avatarFileID || "").slice(0, 300);
   }
   await updateUser(openid, user, data);
+  // 在一起的日子是两个人共用的，设置后同步给对方，免得两边「我的」页不一致。
+  if (since && mutual && partner && partner.togetherSince !== data.togetherSince) {
+    await db
+      .collection("users")
+      .doc(partner._id)
+      .update({ data: { togetherSince: data.togetherSince, updatedAt: Date.now() } })
+      .catch(() => {});
+  }
   return session(openid);
 }
 
@@ -777,8 +831,9 @@ async function deletePeriod(openid, id) {
 
 async function saveAnniversary(openid, event) {
   await ensureUser(openid);
+  const calendar = event.calendar === "lunar" ? "lunar" : "solar";
   const month = clampNumber(event.month, 1, 12, 0);
-  const day = clampNumber(event.day, 1, 31, 0);
+  const day = clampNumber(event.day, 1, calendar === "lunar" ? 30 : 31, 0);
   const year = clampNumber(event.year, 1900, 2100, 0);
   if (!month || !day) {
     throw new Error("请填写月和日");
@@ -787,12 +842,24 @@ async function saveAnniversary(openid, event) {
   if (!title) {
     throw new Error("请填写纪念日名称");
   }
+  const leap = calendar === "lunar" && event.leap === true && lunarLeapMonth(year) === month;
+  const solarDate = year
+    ? calendar === "lunar"
+      ? lunarToSolar(year, month, day, leap)
+      : solarOccurrence(year, month, day)
+    : "";
+  if (calendar === "lunar" && year && !solarDate) {
+    throw new Error("这个农历日期不存在");
+  }
   const data = {
     creatorOpenid: openid,
     title,
+    calendar,
     month,
     day,
     year: year || 0,
+    leap,
+    solarDate,
     yearly: event.yearly !== false,
     visibility: readVisibility(event.visibility),
     remind: readRemind(event.remind),
@@ -800,7 +867,7 @@ async function saveAnniversary(openid, event) {
   };
   if (event.id) {
     await assertOwner("anniversaries", event.id, openid);
-    await db.collection("anniversaries").doc(event.id).update({ data });
+    await db.collection("anniversaries").doc(event.id).update({ data: replaceFields(data) });
   } else {
     await db.collection("anniversaries").add({ data: { ...data, createdAt: Date.now() } });
   }
@@ -830,7 +897,7 @@ async function saveSchedule(openid, event) {
   };
   if (event.id) {
     await assertOwner("schedules", event.id, openid);
-    await db.collection("schedules").doc(event.id).update({ data });
+    await db.collection("schedules").doc(event.id).update({ data: replaceFields(data) });
   } else {
     await db.collection("schedules").add({ data: { ...data, createdAt: Date.now() } });
   }
@@ -870,6 +937,11 @@ async function saveBirthday(openid, event) {
   if (!title) {
     throw new Error("请填写是谁的生日");
   }
+  const leap = calendar === "lunar" && event.leap === true && lunarLeapMonth(year) === month;
+  const solarDate = calendar === "lunar" ? lunarToSolar(year, month, day, leap) : solarOccurrence(year, month, day);
+  if (!solarDate) {
+    throw new Error("这个农历日期不存在");
+  }
   const data = {
     creatorOpenid: openid,
     title,
@@ -877,14 +949,15 @@ async function saveBirthday(openid, event) {
     year,
     month,
     day,
-    leap: calendar === "lunar" && event.leap === true,
+    leap,
+    solarDate,
     visibility: readVisibility(event.visibility),
     remind: readRemind(event.remind),
     updatedAt: Date.now(),
   };
   if (event.id) {
     await assertOwner("birthdays", event.id, openid);
-    await db.collection("birthdays").doc(event.id).update({ data });
+    await db.collection("birthdays").doc(event.id).update({ data: replaceFields(data) });
   } else {
     await db.collection("birthdays").add({ data: { ...data, createdAt: Date.now() } });
   }
@@ -1015,7 +1088,7 @@ async function saveDecision(openid, event) {
   };
   if (event.id) {
     await assertOwner("decisions", event.id, openid);
-    await db.collection("decisions").doc(event.id).update({ data });
+    await db.collection("decisions").doc(event.id).update({ data: replaceFields(data) });
   } else {
     await db.collection("decisions").add({ data: { ...data, createdAt: Date.now() } });
   }
@@ -1055,7 +1128,7 @@ async function voteDecision(openid, event) {
   }
   const votes = Object.assign({}, doc.votes || {});
   votes[openid] = optionId;
-  await db.collection("decisions").doc(id).update({ data: { votes, updatedAt: Date.now() } });
+  await db.collection("decisions").doc(id).update({ data: replaceFields({ votes, updatedAt: Date.now() }) });
   return session(openid);
 }
 
@@ -1092,11 +1165,11 @@ async function finishDecision(openid, event) {
     picked = top[Math.floor(Math.random() * top.length)];
   }
   await db.collection("decisions").doc(id).update({
-    data: {
+    data: replaceFields({
       state: "done",
       result: { optionId: picked.id, text: picked.text, mode },
       updatedAt: Date.now(),
-    },
+    }),
   });
   const targets = await remindTargets(doc.creatorOpenid, doc.visibility);
   await pushTo(targets, "decision", { title: doc.title, result: picked.text, clock: shanghaiClock().slice(-5) });
@@ -1574,7 +1647,7 @@ async function saveTimetable(openid, event) {
   };
   const current = await findTimetable(ownerOpenid);
   if (current) {
-    await db.collection("timetables").doc(current._id).update({ data });
+    await db.collection("timetables").doc(current._id).update({ data: replaceFields(data) });
   } else {
     await db.collection("timetables").add({ data: { ...data, createdAt: Date.now() } });
   }
@@ -1620,11 +1693,14 @@ async function timetableBrief(openid) {
   const clock = stamp.slice(-5);
   const monday = mondayOf(today);
   const state = weekStateOf(timetable, monday);
-  const base = { ok: true, built: true, ownerOpenid: doc.ownerOpenid, state, today, clock };
-  if (state === "home") {
-    return base;
+  const homeWeek = state === "home";
+  const base = { ok: true, built: true, ownerOpenid: doc.ownerOpenid, state, homeWeek, today, clock };
+  const weekday = weekdayOf(today);
+  // 回家周只停周六日：周一到周五照常上课，所以这里不再整周跳过
+  if (homeWeek && weekday >= 6) {
+    return { ...base, weekendHome: true, count: 0, remain: 0, preview: [] };
   }
-  const todayLessons = dayLessons(timetable, weekdayOf(today));
+  const todayLessons = dayLessons(timetable, weekday);
   const current = todayLessons.find((item) => item.start <= clock && item.end >= clock) || null;
   const next = todayLessons.find((item) => item.start > clock) || null;
   const remain = todayLessons.filter((item) => item.end >= clock).length;
@@ -1636,8 +1712,11 @@ async function timetableBrief(openid) {
 
   let tomorrowFirst = null;
   const tomorrow = addDays(today, 1);
-  if (weekStateOf(timetable, mondayOf(tomorrow)) === "class") {
-    const list = dayLessons(timetable, weekdayOf(tomorrow));
+  const tomorrowWeekday = weekdayOf(tomorrow);
+  const tomorrowHome = weekStateOf(timetable, mondayOf(tomorrow)) === "home";
+  // 明天是周末且这周回家，或者明天本来就放假，都不算「明天第一节」
+  if (!(tomorrowHome && tomorrowWeekday >= 6)) {
+    const list = dayLessons(timetable, tomorrowWeekday);
     if (list.length) {
       tomorrowFirst = { start: list[0].start, text: list[0].text };
     }
@@ -2046,7 +2125,7 @@ function httpGet(url, headers) {
       res.on("data", (chunk) => chunks.push(chunk));
       res.on("end", () => {
         if (res.statusCode === 401) {
-          reject(new Error("天气认证失败，请核对私钥和编号"));
+          reject(new Error("天气服务暂时不可用"));
           return;
         }
         if (res.statusCode !== 200) {
@@ -2057,13 +2136,13 @@ function httpGet(url, headers) {
           const text = decodeBody(Buffer.concat(chunks), res.headers["content-encoding"]).toString("utf8");
           resolve(JSON.parse(text));
         } catch (error) {
-          reject(new Error("天气数据无法解析"));
+          reject(new Error("天气服务暂时不可用"));
         }
       });
     });
     request.setTimeout(8000, () => {
       request.destroy();
-      reject(new Error("天气服务超时"));
+      reject(new Error("天气服务暂时不可用"));
     });
     request.on("error", () => reject(new Error("天气服务暂时不可用")));
   });
@@ -2152,9 +2231,18 @@ function shanghaiHour(value) {
     timeZone: "Asia/Shanghai",
     hour: "numeric",
     hourCycle: "h23",
-  }).formatToParts(new Date(value));
+  }).formatToParts(new Date(value === undefined ? Date.now() : value));
   const hour = parts.find((item) => item.type === "hour");
   return Number(hour && hour.value);
+}
+
+function shanghaiMinute(value) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Shanghai",
+    minute: "numeric",
+  }).formatToParts(new Date(value === undefined ? Date.now() : value));
+  const minute = parts.find((item) => item.type === "minute");
+  return Number(minute && minute.value);
 }
 
 function hourWords(hour) {
@@ -2240,7 +2328,7 @@ async function fetchSky(config, lng, lat) {
   const daily = (dailyRes.daily && dailyRes.daily[0]) || {};
   const temp = Math.round(Number(now.temp));
   if (!Number.isFinite(temp)) {
-    throw new Error("天气数据不完整");
+    throw new Error("天气服务暂时不可用");
   }
   const tempMax = Math.round(Number(daily.tempMax));
   const tempMin = Math.round(Number(daily.tempMin));
@@ -2304,10 +2392,10 @@ async function locatePlace(config, place) {
 async function weather(event) {
   const config = qweatherConfig();
   if (!config.host || !config.kid || !config.sub || !config.iss) {
-    throw new Error("还没有配置天气编号");
+    throw new Error("天气服务暂时不可用");
   }
   if (!String(config.privateKey || "").includes("BEGIN PRIVATE KEY")) {
-    throw new Error("还没有填写天气私钥");
+    throw new Error("天气服务暂时不可用");
   }
   let lat = Number(event.latitude);
   let lng = Number(event.longitude);
@@ -2360,14 +2448,15 @@ async function partnerNote(openid) {
 /**
  * 订阅消息模板。7 个场景各自独立，一个模板只讲一件事。
  *
- * 模板 ID 与关键词有两种来源，环境变量优先：
- * 1) 自动（推荐）：给云函数配环境变量 WX_APPSECRET（和 WX_APPID），云函数自己去
- *    微信拉「我的模板」，连同关键词真实的 key（thing1 / time6 / thing9 …）一起拿到，
- *    不用手抄，后台换了模板也能自己跟上。
+ * 模板 ID 与关键词有两种来源，自动优先：
+ * 1) 自动（推荐）：云函数通过云调用直接读「我的模板」（subscribeMessage.getTemplateList），
+ *    连同关键词真实的 key（thing1 / time6 / time9 …）一起拿到，不用手抄，也不用配 AppSecret，
+ *    后台换了模板也能自己跟上。
  * 2) 手动：SUBSCRIBE_TEMPLATES={"schedule":{"id":"模板ID","fields":["thing1","time6"]}}
- *    fields 必须和模板里关键词的顺序一致；微信要求模板里每个关键词都传值，少一个就是 47003。
+ *    只写 id 时关键词会按后台真实模板自动补；写了 fields 就必须和模板里关键词的顺序一致。
+ *    微信要求模板里每个关键词都传值，少一个就是 47003。
  *
- * 下面 TEMPLATES 里的 fields 只是手动配置时的兜底，自动模式下会被真实值覆盖。
+ * 下面 TEMPLATES 里的 fields 只是手动配置且拿不到真实模板时的兜底。
  */
 const TEMPLATES = [
   { key: "schedule", name: "日程提醒", fields: ["thing1", "thing2", "date3", "thing4"] },
@@ -2381,11 +2470,11 @@ const TEMPLATES = [
 
 /** 每个场景能提供的值。slot 名要和 tick 里传的对象键一致。 */
 const DEFAULT_SLOTS = {
-  schedule: ["who", "title", "date", "note"],
-  note: ["from", "text", "clock"],
+  schedule: ["who", "title", "date", "place", "note"],
+  note: ["from", "text", "dateTime", "clock"],
   period: ["date", "countdown", "tip", "last"],
   birthday: ["name", "date", "countdown", "tip"],
-  anniversary: ["name", "date", "days"],
+  anniversary: ["name", "date", "tip", "days"],
   decision: ["title", "result", "clock"],
   capsule: ["title", "days", "buried", "openAt", "tag"],
 };
@@ -2398,14 +2487,15 @@ const DEFAULT_SLOTS = {
 const SLOT_RULES = {
   schedule: [
     [/提醒人|发起人|创建人|谁/, "who"],
+    [/地点|地址/, "place"],
+    [/备注|说明/, "note"],
     [/事项|标题|主题|内容|日程/, "title"],
     [/日期|时间|哪天/, "date"],
-    [/地点|地址|备注|说明/, "note"],
   ],
   note: [
     [/用户|留言人|发送人|谁/, "from"],
     [/内容|留言|文字/, "text"],
-    [/时间/, "clock"],
+    [/时间/, "dateTime"],
   ],
   period: [
     [/上次|上月|最近|周期/, "last"],
@@ -2420,9 +2510,10 @@ const SLOT_RULES = {
     [/提醒|温馨|祝福|建议/, "tip"],
   ],
   anniversary: [
-    [/天数|相伴|多少/, "days"],
+    [/温馨|提示|祝福|临近|倒计时|还有/, "tip"],
     [/名称|标题|纪念/, "name"],
     [/日期|哪天/, "date"],
+    [/天数|相伴|多少/, "days"],
   ],
   decision: [
     [/主题|标题|事项|决定/, "title"],
@@ -2450,24 +2541,26 @@ const TITLE_RULES = [
 ];
 
 const SAMPLE_VALUES = {
-  schedule: { who: "我", title: "一起看电影", date: "2026-11-28", note: "万达影城" },
-  note: { from: "嘟嘟", text: "今天也要好好照顾自己", clock: "20:15" },
+  schedule: { who: "我", title: "一起看电影", date: "2026-11-28", place: "万达影城", note: "记得带伞" },
+  note: { from: "嘟嘟", text: "今天也要好好照顾自己", dateTime: "2026-12-07 20:15" },
   period: { date: "2026-12-02", countdown: 2, tip: "多喝热水", last: "2026-10-05" },
   birthday: { name: "嘟嘟", date: "2026-12-08", countdown: 3, tip: "记得说生日快乐" },
-  anniversary: { name: "在一起", date: "2026-12-20", days: 2145 },
+  anniversary: { name: "在一起", date: "2026-12-20", tip: "还有 13 天，一起走过 2145 天", days: 2145 },
   decision: { title: "周末吃什么", result: "火锅", clock: "21:30" },
   capsule: { title: "给一年后的我们", days: 365, buried: "2026-11-25", openAt: "2027-11-25", tag: "时光胶囊" },
 };
 
 const SEND_ERRORS = {
-  40003: "openid 不对",
-  40037: "模板 ID 不对，去后台核对",
-  43101: "用户没有额度或已拒收",
-  47003: "关键词和字段对不上，检查模板的关键词",
+  40003: "发送失败：用户身份没对上，重新进入小程序再试",
+  40037: "发送失败：这条提醒的编号不对，重新选一次提醒类型",
+  41030: "发送失败：点开消息后的页面不对",
+  43101: "你还没有接收这条提醒的额度，先点「+1」攒一条再来试",
+  45009: "今天发送太频繁了，明天再试",
+  47003: "发送失败：提醒内容格式不对",
 };
 
 function describeSendError(code) {
-  return SEND_ERRORS[code] || `发送失败（${code || "未知错误"}）`;
+  return SEND_ERRORS[code] || "提醒发送失败，请稍后再试";
 }
 
 let duplicateWarned = false;
@@ -2524,50 +2617,9 @@ function parseKeywords(content) {
   return list;
 }
 
-function wechatGet(url) {
-  return new Promise((resolve, reject) => {
-    const request = https.get(url, { headers: { "Accept-Encoding": "identity" } }, (res) => {
-      const chunks = [];
-      res.on("data", (chunk) => chunks.push(chunk));
-      res.on("end", () => {
-        try {
-          resolve(JSON.parse(decodeBody(Buffer.concat(chunks), res.headers["content-encoding"]).toString("utf8")));
-        } catch (error) {
-          reject(new Error("微信接口返回无法解析"));
-        }
-      });
-    });
-    request.setTimeout(8000, () => {
-      request.destroy();
-      reject(new Error("微信接口超时"));
-    });
-    request.on("error", () => reject(new Error("微信接口访问失败")));
-  });
-}
-
-let wechatToken = { value: "", exp: 0 };
-
-async function wechatAccessToken() {
-  const now = Math.floor(Date.now() / 1000);
-  if (wechatToken.value && wechatToken.exp - 120 > now) {
-    return wechatToken.value;
-  }
-  const appid = process.env.WX_APPID || "wxfcac6e57d7a2a03e";
-  const secret = process.env.WX_APPSECRET || "";
-  if (!secret) {
-    throw new Error("没配 WX_APPSECRET，取不到模板列表");
-  }
-  const data = await wechatGet(
-    `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${appid}&secret=${secret}`
-  );
-  if (!data.access_token) {
-    throw new Error(`取 access_token 失败：${data.errcode || ""} ${data.errmsg || ""}`.trim());
-  }
-  wechatToken = { value: data.access_token, exp: now + Number(data.expires_in || 7200) };
-  return wechatToken.value;
-}
-
-/** 拉「我的模板」。十分钟缓存，避免每次下发都打微信接口。失败一分钟内不重试。 */
+/** 拉「我的模板」。云调用直接走小程序上下文，不用 AppSecret，也不会把时间耗在换 token 上。
+ * 十分钟缓存；失败一分钟内不重试。
+ */
 let discovered = { at: 0, map: {}, list: [], error: "", failedAt: 0 };
 let templateWarn = "";
 
@@ -2580,12 +2632,11 @@ async function discoverTemplates(force) {
     return discovered;
   }
   try {
-    const token = await wechatAccessToken();
-    const data = await wechatGet(`https://api.weixin.qq.com/wxaapi/newtmpl/gettemplate?access_token=${token}`);
-    if (data.errcode) {
-      throw new Error(`gettemplate 返回 ${data.errcode} ${data.errmsg || ""}`.trim());
+    const data = await cloud.openapi.subscribeMessage.getTemplateList({});
+    if (data && data.errCode) {
+      throw new Error(`getTemplateList 返回 ${data.errCode} ${data.errMsg || ""}`.trim());
     }
-    const list = (data.data || []).map((item) => ({
+    const list = ((data && data.data) || []).map((item) => ({
       id: item.priTmplId,
       title: item.title || "",
       keywords: parseKeywords(item.content),
@@ -2599,11 +2650,17 @@ async function discoverTemplates(force) {
     });
     discovered = { at: now, map, list, error: "", failedAt: 0 };
   } catch (error) {
-    // 记下原因，配错 AppSecret、开过 IP 白名单都会走到这里
-    discovered = { at: 0, map: {}, list: [], error: error.message, failedAt: now };
-    if (templateWarn !== error.message) {
-      console.warn("自动取订阅模板失败：", error.message);
-      templateWarn = error.message;
+    // 记下原因：云调用权限没开、账号类型不支持都会走到这里
+    discovered = {
+      at: 0,
+      map: {},
+      list: [],
+      error: String((error && (error.errMsg || error.message)) || error),
+      failedAt: now,
+    };
+    if (templateWarn !== discovered.error) {
+      console.warn("自动取订阅模板失败：", discovered.error);
+      templateWarn = discovered.error;
     }
   }
   return discovered;
@@ -2644,34 +2701,38 @@ function manualConfig(meta, entry) {
   return { id: String(id), title: meta.name, keywords, slots, source: "env" };
 }
 
-/** 环境变量优先，缺的场景去微信后台找。任何一边都没有就留空，不会乱发。 */
+/** 自动拉到的模板和真实关键词优先；环境变量只负责选模板，拿不到真实模板时才用手写的 fields。 */
 let resolvedConfig = {};
+
+function explicitId(entry) {
+  return entry ? String(typeof entry === "string" ? entry : entry.id || "") : "";
+}
 
 async function ensureTemplates() {
   const explicit = templateIds();
-  const missing = TEMPLATES.some((meta) => !explicit[meta.key]);
-  if (missing) {
-    await discoverTemplates(false);
-  }
+  await discoverTemplates(false);
   const merged = {};
   TEMPLATES.forEach((meta) => {
     const entry = explicit[meta.key];
+    const id = explicitId(entry);
+    const found =
+      (id && discovered.list.find((item) => item.id === id && item.keywords.length)) || discovered.map[meta.key];
+    if (found && found.keywords.length) {
+      const values = entry && Array.isArray(entry.values) && entry.values.length ? entry.values.map(String) : null;
+      merged[meta.key] = {
+        id: found.id,
+        title: found.title,
+        keywords: found.keywords,
+        slots: values ? values.slice(0, found.keywords.length) : slotsFor(meta.key, found.keywords),
+        source: entry ? "env" : "wechat",
+      };
+      return;
+    }
     if (entry) {
       const config = manualConfig(meta, entry);
       if (config) {
         merged[meta.key] = config;
       }
-      return;
-    }
-    const found = discovered.map[meta.key];
-    if (found && found.keywords.length) {
-      merged[meta.key] = {
-        id: found.id,
-        title: found.title,
-        keywords: found.keywords,
-        slots: slotsFor(meta.key, found.keywords),
-        source: "wechat",
-      };
     }
   });
   resolvedConfig = merged;
@@ -2727,7 +2788,7 @@ async function getSubscriptions(openid) {
 async function setSubscribeEnabled(openid, event) {
   const meta = templateMeta(String(event.key || ""));
   if (!meta) {
-    throw new Error("未知提醒类型");
+    throw new Error("这个提醒暂时不可用");
   }
   await saveSubscription(openid, meta.key, { enabled: event.enabled !== false });
   return getSubscriptions(openid);
@@ -2752,7 +2813,7 @@ async function pushTo(openids, key, values) {
   await ensureTemplates();
   const config = templateConfig(key);
   if (!config || !config.id) {
-    return { sent: 0, reason: "模板还没配置" };
+    return { sent: 0, reason: "这个提醒还没配好模板" };
   }
   const targets = Array.from(new Set((openids || []).filter(Boolean)));
   const data = buildPushData(key, values);
@@ -2767,28 +2828,29 @@ async function pushTo(openids, key, values) {
 function formatValue(type, raw) {
   const text = raw === undefined || raw === null ? "" : String(raw);
   if (type === "number") {
-    const digits = text.replace(/[^\d-]/g, "");
+    const digits = text.replace(/[^\d]/g, "");
     return digits || "0";
   }
   if (type === "date") {
-    return chineseDate(text) || todayShanghai();
+    return chineseDateTime(text) || chineseDate(todayShanghai());
   }
   if (type === "time") {
     if (/^\d{2}:\d{2}$/.test(text)) {
       return text;
     }
-    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-      return chineseDate(text);
-    }
-    return text || clockNow();
+    const date = chineseDate(text);
+    return date ? `${date} ${clockNow()}` : clockNow();
   }
   if (type === "character_string") {
-    return text.replace(/[^\w:-]/g, "") || "-";
+    return text.replace(/[^\w:-]/g, "").slice(0, 32) || "-";
   }
   if (type === "phrase") {
-    return text || "提醒";
+    return (text || "提醒").slice(0, 5);
   }
-  return (text || "—").slice(0, 20);
+  if (type === "name") {
+    return (text || "好友").slice(0, 10);
+  }
+  return (text || "-").slice(0, 20);
 }
 
 function chineseDate(text) {
@@ -2797,6 +2859,15 @@ function chineseDate(text) {
     return "";
   }
   return `${Number(matched[1])}年${Number(matched[2])}月${Number(matched[3])}日`;
+}
+
+/** 「2026-12-07 20:15」→「2026年12月7日 20:15」；只有日期时退化成中文日期。 */
+function chineseDateTime(text) {
+  const matched = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(text || ""));
+  if (!matched) {
+    return chineseDate(text);
+  }
+  return `${Number(matched[1])}年${Number(matched[2])}月${Number(matched[3])}日 ${matched[4]}:${matched[5]}`;
 }
 
 function clockNow() {
@@ -2871,19 +2942,24 @@ async function testPush(openid, event) {
   const key = String(event.key || "");
   const meta = templateMeta(key);
   if (!meta) {
-    throw new Error("未知提醒类型");
+    throw new Error("这个提醒暂时不可用");
   }
   await ensureTemplates();
   let config = templateConfig(key);
   if (!config) {
-    // 可能是刚补上 AppSecret，强制重拉一次再判断
+    // 可能是刚部署或刚加了模板，强制重拉一次再判断
     await discoverTemplates(true);
     await ensureTemplates();
     config = templateConfig(key);
   }
   if (!config || !config.id) {
-    const reason = discovered.error ? `（自动取模板失败：${discovered.error}）` : "";
-    throw new Error(`没找到「${meta.name}」这个模板${reason}`);
+    console.warn("订阅模板缺失", meta.name, discovered.error);
+    return {
+      ok: false,
+      code: 0,
+      message: "这个提醒还没配好",
+      errMsg: discovered.error ? `自动取模板失败：${discovered.error}` : "没有找到对应模板",
+    };
   }
   const row = await findSubscription(openid, key);
   if (!row || !(row.remain > 0)) {
@@ -2893,6 +2969,7 @@ async function testPush(openid, event) {
   const data = buildPushData(key, values);
   const detail = {
     title: config.title,
+    source: config.source || "",
     keywords: config.keywords.map((item, index) => `${item.name || "?"}=${item.key}→${config.slots[index] || "空"}`),
     data,
   };
@@ -2907,10 +2984,39 @@ async function testPush(openid, event) {
     });
   } catch (error) {
     const code = Number((error && (error.errCode || error.code)) || 0);
-    return { ok: false, code, message: describeSendError(code), ...detail };
+    const errMsg = String((error && (error.errMsg || error.message)) || "");
+    console.error("试发订阅消息失败", key, code, errMsg, error);
+    if (code === 43101) {
+      // 用户没订阅或额度已用掉，清零后让页面重新 +1
+      await saveSubscription(openid, key, { remain: 0 });
+    }
+    return { ok: false, code, message: describeSendError(code), errMsg, ...detail };
   }
   await saveSubscription(openid, key, { remain: Math.max(0, (row.remain || 0) - 1) });
   return { ok: true, name: meta.name, ...detail };
+}
+
+/** 在云开发控制台调用，检查每个场景最终对上了哪个模板、关键词怎么填。 */
+async function inspectTemplates() {
+  await ensureTemplates();
+  return {
+    ok: true,
+    error: discovered.error || "",
+    templates: TEMPLATES.map((meta) => {
+      const config = templateConfig(meta.key);
+      return {
+        key: meta.key,
+        name: meta.name,
+        templateId: (config && config.id) || "",
+        title: (config && config.title) || "",
+        source: (config && config.source) || "",
+        keywords: config
+          ? config.keywords.map((item, index) => `${item.name || "?"}=${item.key}→${config.slots[index] || "空"}`)
+          : [],
+        sample: config ? buildPushData(meta.key, SAMPLE_VALUES[meta.key] || {}) : {},
+      };
+    }),
+  };
 }
 
 async function sendNote(openid, text) {
@@ -2942,7 +3048,12 @@ async function sendNote(openid, text) {
     });
   }
   const clock = shanghaiClock().slice(-5);
-  await pushTo([pair.partner.openid], "note", { from: pair.user.nickName || "TA", text: clean, clock });
+  await pushTo([pair.partner.openid], "note", {
+    from: pair.user.nickName || "TA",
+    text: clean,
+    clock,
+    dateTime: `${todayShanghai()} ${clock}`,
+  });
   return { ok: true };
 }
 
@@ -3004,11 +3115,11 @@ function msDate(ms) {
   }).format(new Date(ms));
 }
 
-async function tickSchedules(today, hour, stat) {
+async function tickSchedules(today, hour, minute, stat) {
   const docs = await allDocs("schedules");
   for (const doc of docs) {
     const remind = readRemind(doc.remind);
-    if (!remind.enabled || remind.hour !== hour) {
+    if (!remind.enabled || remind.hour !== hour || remind.minute !== minute) {
       continue;
     }
     const due = addDays(doc.date, -remind.leadDays);
@@ -3017,24 +3128,33 @@ async function tickSchedules(today, hour, stat) {
     }
     const targets = await remindTargets(doc.creatorOpenid, doc.visibility);
     const who = await nickOf(doc.creatorOpenid);
-    const pushed = await pushTo(targets, "schedule", { who, title: doc.title, date: doc.date, note: doc.note || "无" });
-    await db.collection("schedules").doc(doc._id).update({ data: { remindSentFor: due } });
+    const pushed = await pushTo(targets, "schedule", {
+      who,
+      title: doc.title,
+      date: doc.date,
+      place: doc.note || "无",
+      note: doc.note || "无",
+    });
+    // 没发出去就别落标记，下一次触发还能重试当天剩余的分钟
+    if (pushed.sent > 0) {
+      await db.collection("schedules").doc(doc._id).update({ data: { remindSentFor: due } });
+    }
     stat.sent += pushed.sent;
   }
 }
 
-async function tickBirthdays(today, hour, stat) {
+async function tickBirthdays(today, hour, minute, stat) {
   const docs = await allDocs("birthdays");
   for (const doc of docs) {
     const remind = readRemind(doc.remind);
-    if (!remind.enabled || remind.hour !== hour) {
+    if (!remind.enabled || remind.hour !== hour || remind.minute !== minute) {
       continue;
     }
-    // 农历生日要在服务端查农历表，先不推
-    if (doc.calendar === "lunar") {
+    // 农历生日按农历算下一次，再换成阳历日期推送。
+    const occurrence = nextOccurrenceOf({ ...doc, yearly: true }, today);
+    if (!occurrence) {
       continue;
     }
-    const occurrence = nextOccurrence(today, doc.month, doc.day);
     const due = addDays(occurrence, -remind.leadDays);
     const mark = `${today.slice(0, 4)}-${due}`;
     if (due !== today || doc.remindSentFor === mark) {
@@ -3046,39 +3166,52 @@ async function tickBirthdays(today, hour, stat) {
       name: doc.title,
       date: occurrence,
       countdown,
-      tip: "记得说生日快乐",
+      tip: countdown > 0 ? `还有 ${countdown} 天` : "就是今天，记得说生日快乐",
     });
-    await db.collection("birthdays").doc(doc._id).update({ data: { remindSentFor: mark } });
+    if (pushed.sent > 0) {
+      await db.collection("birthdays").doc(doc._id).update({ data: { remindSentFor: mark } });
+    }
     stat.sent += pushed.sent;
   }
 }
 
-async function tickAnniversaries(today, hour, stat) {
+async function tickAnniversaries(today, hour, minute, stat) {
   const docs = await allDocs("anniversaries");
   for (const doc of docs) {
     const remind = readRemind(doc.remind);
-    if (!remind.enabled || remind.hour !== hour) {
+    if (!remind.enabled || remind.hour !== hour || remind.minute !== minute) {
       continue;
     }
-    const occurrence =
-      doc.yearly !== false ? nextOccurrence(today, doc.month, doc.day) : dateOn(doc.year || Number(today.slice(0, 4)), doc.month, doc.day);
+    const occurrence = nextOccurrenceOf(doc, today);
+    if (!occurrence) {
+      continue;
+    }
     const due = addDays(occurrence, -remind.leadDays);
     if (due !== today || doc.remindSentFor === due) {
       continue;
     }
-    const days = doc.year ? diffDays(dateOn(doc.year, doc.month, doc.day), occurrence) : 0;
+    const first = firstOccurrenceSolar(doc);
+    const days = doc.year && first ? diffDays(first, occurrence) : 0;
+    const countdown = diffDays(today, occurrence);
     const targets = await remindTargets(doc.creatorOpenid, doc.visibility);
-    const pushed = await pushTo(targets, "anniversary", { name: doc.title, date: occurrence, days });
-    await db.collection("anniversaries").doc(doc._id).update({ data: { remindSentFor: due } });
+    const pushed = await pushTo(targets, "anniversary", {
+      name: doc.title,
+      date: occurrence,
+      tip: days > 0 ? `还有 ${countdown} 天，一起走过 ${days} 天` : `还有 ${countdown} 天`,
+      days,
+    });
+    if (pushed.sent > 0) {
+      await db.collection("anniversaries").doc(doc._id).update({ data: { remindSentFor: due } });
+    }
     stat.sent += pushed.sent;
   }
 }
 
-async function tickCapsules(today, hour, stat) {
+async function tickCapsules(today, hour, minute, stat) {
   const docs = await allDocs("capsules");
   for (const doc of docs) {
     const remind = readRemind(doc.remind);
-    if (!remind.enabled || remind.hour !== hour) {
+    if (!remind.enabled || remind.hour !== hour || remind.minute !== minute) {
       continue;
     }
     const due = addDays(doc.openAt, -remind.leadDays);
@@ -3095,13 +3228,15 @@ async function tickCapsules(today, hour, stat) {
       openAt: doc.openAt,
       tag: "时光胶囊",
     });
-    await db.collection("capsules").doc(doc._id).update({ data: { remindSentFor: due } });
+    if (pushed.sent > 0) {
+      await db.collection("capsules").doc(doc._id).update({ data: { remindSentFor: due } });
+    }
     stat.sent += pushed.sent;
   }
 }
 
 /** 经期提醒：女推自己，男推对象那本记录，只推给开了开关的那个人。 */
-async function tickPeriods(today, hour, stat) {
+async function tickPeriods(today, hour, minute, stat) {
   const docs = await allDocs("users");
   const byOpenid = new Map();
   docs.forEach((item) => {
@@ -3113,7 +3248,7 @@ async function tickPeriods(today, hour, stat) {
   });
   for (const user of byOpenid.values()) {
     const remind = readRemind(user.periodRemind);
-    if (!remind.enabled || remind.hour !== hour) {
+    if (!remind.enabled || remind.hour !== hour || remind.minute !== minute) {
       continue;
     }
     let owner = null;
@@ -3142,25 +3277,28 @@ async function tickPeriods(today, hour, stat) {
     const pushed = await pushTo([user.openid], "period", {
       date: predicted,
       countdown,
-      tip: "多喝热水，别着凉",
+      tip: countdown > 0 ? `还有 ${countdown} 天，多喝热水，别着凉` : "就是今天，多喝热水，别着凉",
       last: starts[starts.length - 1],
     });
-    await db.collection("users").doc(user._id).update({ data: { periodRemindSentFor: predicted } });
+    if (pushed.sent > 0) {
+      await db.collection("users").doc(user._id).update({ data: { periodRemindSentFor: predicted } });
+    }
     stat.sent += pushed.sent;
   }
 }
 
-/** 定时触发器每小时跑一次，按东八区整点判定。 */
+/** 定时触发器每分钟跑一次，按东八区小时 + 分钟判定。 */
 async function remindTick() {
   await ensureTemplates();
   const today = todayShanghai();
   const hour = shanghaiHour(Date.now());
-  const stat = { today, hour, sent: 0 };
-  await tickSchedules(today, hour, stat);
-  await tickBirthdays(today, hour, stat);
-  await tickAnniversaries(today, hour, stat);
-  await tickCapsules(today, hour, stat);
-  await tickPeriods(today, hour, stat);
+  const minute = shanghaiMinute(Date.now());
+  const stat = { today, hour, minute, sent: 0 };
+  await tickSchedules(today, hour, minute, stat);
+  await tickBirthdays(today, hour, minute, stat);
+  await tickAnniversaries(today, hour, minute, stat);
+  await tickCapsules(today, hour, minute, stat);
+  await tickPeriods(today, hour, minute, stat);
   console.log("定时提醒", stat);
   return { ok: true, ...stat };
 }
@@ -3191,14 +3329,14 @@ function postJson(url, headers, body) {
           try {
             resolve(JSON.parse(raw));
           } catch (error) {
-            reject(new Error("AI 返回无法解析"));
+            reject(new Error("AI 服务暂时不可用，请稍后再试"));
           }
         });
       }
     );
     request.setTimeout(20000, () => {
       request.destroy();
-      reject(new Error("AI 服务超时"));
+      reject(new Error("AI 服务暂时不可用，请稍后再试"));
     });
     request.on("error", () => reject(new Error("AI 服务暂时不可用")));
     request.write(data);
@@ -3212,7 +3350,7 @@ function parseAiJson(text) {
   const score = Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 0)));
   const lines = Array.isArray(parsed.lines) ? parsed.lines.map((item) => String(item).trim()).filter(Boolean).slice(0, 6) : [];
   if (!lines.length) {
-    throw new Error("AI 没有给出可用的话");
+    throw new Error("今天没整理出内容，请稍后再试");
   }
   return { score, lines };
 }
@@ -3231,7 +3369,7 @@ function deepSeekKey() {
 async function callDeepSeek(prompt) {
   const key = deepSeekKey();
   if (!key) {
-    throw new Error("还没有配置 AI 密钥");
+    throw new Error("AI 服务暂时不可用，请稍后再试");
   }
   const result = await postJson(
     "https://api.deepseek.com/chat/completions",
@@ -3536,14 +3674,13 @@ function dateOn(year, month, day) {
   return `${year}-${pad(month)}-${pad(Math.min(day, last))}`;
 }
 
-/** 未来 days 天内的日程、纪念日和阳历生日。农历生日不在内。 */
+/** 未来 days 天内的日程、纪念日和生日；农历按农历算，再换成阳历日期。 */
 async function upcomingFor(openid, days) {
   const user = await ensureUser(openid);
   const partner = user.chosenOpenid ? await findUser(user.chosenOpenid) : null;
   const mutual = isMutual(user, partner);
   const today = todayShanghai();
   const end = addDays(today, days);
-  const year = Number(today.slice(0, 4));
   const items = [];
   (await visibleItems("schedules", openid, partner, mutual)).forEach((item) => {
     if (item.date >= today && item.date <= end) {
@@ -3551,23 +3688,16 @@ async function upcomingFor(openid, days) {
     }
   });
   (await visibleItems("anniversaries", openid, partner, mutual)).forEach((item) => {
-    [year, year + 1].forEach((mark) => {
-      const day = dateOn(mark, item.month, item.day);
-      if (day >= today && day <= end) {
-        items.push({ kind: "纪念日", date: day, title: item.title });
-      }
-    });
+    const next = nextOccurrenceOf(item, today);
+    if (next && next >= today && next <= end) {
+      items.push({ kind: "纪念日", date: next, title: item.title });
+    }
   });
   (await visibleItems("birthdays", openid, partner, mutual)).forEach((item) => {
-    if (item.calendar === "lunar") {
-      return;
+    const next = nextOccurrenceOf({ ...item, yearly: true }, today);
+    if (next && next >= today && next <= end) {
+      items.push({ kind: "生日", date: next, title: item.title });
     }
-    [year, year + 1].forEach((mark) => {
-      const day = dateOn(mark, item.month, item.day);
-      if (day >= today && day <= end) {
-        items.push({ kind: "生日", date: day, title: item.title });
-      }
-    });
   });
   items.sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
   return items.slice(0, 30);
@@ -3695,7 +3825,7 @@ async function ask(openid, question) {
     ]);
   const key = deepSeekKey();
   if (!key) {
-    throw new Error("还没有配置 AI 密钥");
+    throw new Error("AI 服务暂时不可用，请稍后再试");
   }
   const messages = [
     {
@@ -4055,11 +4185,11 @@ async function savePhoto(openid, event) {
   const kind = event.kind === "video" ? "video" : "image";
   const digest = String(event.digest || "").trim().slice(0, 80);
   if (!digest) {
-    throw new Error("缺少文件摘要，请重试");
+    throw new Error("文件还没准备好，请重试");
   }
   const versions = readVersions(event.versions);
   if (!versions.thumb && !(kind === "video" && versions.playback)) {
-    throw new Error("缩略图还没上传好");
+    throw new Error("文件还没传完，请稍后再试");
   }
   const duplicate = await db.collection("photos").where({ creatorOpenid: openid, digest }).limit(1).get();
   if (duplicate.data.length) {
@@ -4135,16 +4265,16 @@ async function photoDetail(openid, event) {
     linked.wish = { id: wishRes.data[0]._id, title: wishRes.data[0].title || "一个心愿" };
   }
   if (doc.takenAt) {
-    const mm = Number(doc.takenAt.slice(5, 7));
-    const dd = Number(doc.takenAt.slice(8, 10));
     const [schedules, anniversaries, footprints, trips] = await Promise.all([
       db.collection("schedules").where(_.and([scope, { date: doc.takenAt }])).limit(10).get(),
-      db.collection("anniversaries").where(_.and([scope, { month: mm, day: dd }])).limit(10).get(),
+      db.collection("anniversaries").where(scope).limit(200).get(),
       db.collection("footprints").where(_.and([scope, { startDate: _.lte(doc.takenAt), endDate: _.gte(doc.takenAt) }])).limit(5).get(),
       db.collection("trips").where(_.and([scope, { startDate: _.lte(doc.takenAt), endDate: _.gte(doc.takenAt) }])).limit(1).get(),
     ]);
     linked.schedules = schedules.data.map((item) => ({ id: item._id, title: item.title }));
-    linked.anniversaries = anniversaries.data.map((item) => ({ id: item._id, title: item.title }));
+    linked.anniversaries = anniversaries.data
+      .filter((item) => occursOn(item, doc.takenAt))
+      .map((item) => ({ id: item._id, title: item.title }));
     linked.footprints = footprints.data.map((item) => ({ id: item._id, title: item.title, city: item.city }));
     if (trips.data[0]) {
       linked.trip = { id: trips.data[0]._id, title: trips.data[0].title || "一次旅程" };
@@ -4193,7 +4323,7 @@ async function savePhotoMeta(openid, event) {
     patch.albumIds = albumIds;
     patch.albumId = albumIds[0] || "";
   }
-  await db.collection("photos").doc(id).update({ data: patch });
+  await db.collection("photos").doc(id).update({ data: replaceFields(patch) });
   return { ok: true };
 }
 
@@ -4396,7 +4526,7 @@ async function searchPlace(event) {
   }
   const config = qweatherConfig();
   if (!config.host || !config.kid || !config.sub || !config.iss) {
-    throw new Error("还没有配置天气编号");
+    throw new Error("天气服务暂时不可用");
   }
   const data = await qweatherGet(config, "/geo/v2/city/lookup", { location: keyword, number: "10" });
   const items = (data.location || []).map((item) => ({
@@ -4415,7 +4545,7 @@ async function reversePlace(event) {
   const { latitude, longitude } = readCoordinates(event);
   const config = qweatherConfig();
   if (!config.host || !config.kid || !config.sub || !config.iss) {
-    throw new Error("还没有配置天气编号");
+    throw new Error("天气服务暂时不可用");
   }
   const point = `${Number(longitude).toFixed(2)},${Number(latitude).toFixed(2)}`;
   const data = await qweatherGet(config, "/geo/v2/city/lookup", { location: point, number: "1" });
@@ -4835,19 +4965,25 @@ async function listTimeline(openid, event) {
     });
   });
   annRes.data.forEach((doc) => {
-    const month = String(doc.month || 1).padStart(2, "0");
-    const day = String(doc.day || 1).padStart(2, "0");
-    const currentYear = Number(todayShanghai().slice(0, 4));
-    const annYear = doc.yearly !== false ? currentYear : (doc.year || currentYear);
+    const today = todayShanghai();
+    const currentYear = Number(today.slice(0, 4));
+    const date = doc.yearly === false
+      ? firstOccurrenceSolar(doc)
+      : occurrenceInSolarYear(doc, currentYear) || nextOccurrenceOf(doc, today);
+    if (!date) {
+      return;
+    }
     const actor = timelineName(doc.creatorOpenid, openid, ctx);
+    const calendar = doc.calendar === "lunar" ? "lunar" : "solar";
+    const label = `${calendar === "lunar" ? "农历" : ""}${doc.month || 1}月${doc.day || 1}日`;
     items.push({
       key: `anniversary:${doc._id}`,
       type: "anniversary",
       id: doc._id,
-      date: `${annYear}-${month}-${day}`,
+      date,
       createdAt: doc.createdAt || 0,
       title: doc.title || "纪念日",
-      subtitle: [actor + " 记下的", `${month} 月 ${day} 日`].join(" · "),
+      subtitle: [actor + " 记下的", label].join(" · "),
       actor,
       thumbUrl: "",
       link: { page: "records", params: { id: doc._id } },
@@ -5086,32 +5222,45 @@ async function annualReview(openid, event) {
   });
 
   const today = todayShanghai();
-  const anniversaries = annRes.data
-    .filter((item) => (item.yearly !== false ? true : item.year === year))
-    .map((item) => {
-      const month = item.month || 1;
-      const day = item.day || 1;
-      const days = signedDays(today, dateOn(year, month, day));
-      return {
-        title: item.title || "纪念日",
-        month,
-        day,
-        times: item.yearly !== false && item.year ? year - item.year + 1 : 1,
-        daysFromToday: days,
-        daysText: days >= 0 ? `还有 ${days} 天` : `已经过了 ${-days} 天`,
-      };
-    })
-    .slice(0, 20);
-  const birthdays = birthdayRes.data.map((item) => {
+  const anniversaries = [];
+  annRes.data.forEach((item) => {
+    const occurrence = occurrenceInSolarYear(item, year);
+    if (!occurrence) {
+      return;
+    }
+    const calendar = item.calendar === "lunar" ? "lunar" : "solar";
     const month = item.month || 1;
     const day = item.day || 1;
-    const days = item.calendar === "lunar" ? null : signedDays(today, dateOn(year, month, day));
+    const days = signedDays(today, occurrence);
+    const markYear = calendar === "lunar" ? lunarYearOf(occurrence) : Number(occurrence.slice(0, 4));
+    anniversaries.push({
+      title: item.title || "纪念日",
+      month,
+      day,
+      calendar,
+      times: item.yearly !== false && item.year ? Math.max(1, markYear - item.year + 1) : 1,
+      daysFromToday: days,
+      daysText: days >= 0 ? `还有 ${days} 天` : `已经过了 ${-days} 天`,
+    });
+  });
+  anniversaries.splice(20);
+  const birthdays = birthdayRes.data.map((item) => {
+    const occurrence = occurrenceInSolarYear({ ...item, yearly: true }, year);
+    const calendar = item.calendar === "lunar" ? "lunar" : "solar";
+    const month = item.month || 1;
+    const day = item.day || 1;
+    const days = occurrence ? signedDays(today, occurrence) : null;
+    const markYear = occurrence
+      ? calendar === "lunar"
+        ? lunarYearOf(occurrence)
+        : Number(occurrence.slice(0, 4))
+      : year;
     return {
       title: item.title || "生日",
       month,
       day,
-      calendar: item.calendar || "solar",
-      times: item.year ? year - item.year + 1 : 1,
+      calendar,
+      times: item.year ? Math.max(1, markYear - item.year + 1) : 1,
       daysFromToday: days,
       daysText: days === null ? "" : days >= 0 ? `还有 ${days} 天` : `已经过了 ${-days} 天`,
     };
@@ -5341,8 +5490,8 @@ async function exportData(openid) {
     mutual,
     data: {
       periods: periods.map((item) => ({ startDate: item.startDate, endDate: item.endDate, notes: item.notes || [] })),
-      anniversaries: anniversaries.map((item) => ({ title: item.title, month: item.month, day: item.day, year: item.year, yearly: item.yearly, remind: item.remind, visibility: item.visibility })),
-      birthdays: birthdays.map((item) => ({ title: item.title, calendar: item.calendar, year: item.year, month: item.month, day: item.day, visibility: item.visibility })),
+      anniversaries: anniversaries.map((item) => ({ title: item.title, calendar: item.calendar, month: item.month, day: item.day, year: item.year, leap: item.leap, solarDate: item.solarDate, yearly: item.yearly, remind: item.remind, visibility: item.visibility })),
+      birthdays: birthdays.map((item) => ({ title: item.title, calendar: item.calendar, year: item.year, month: item.month, day: item.day, leap: item.leap, solarDate: item.solarDate, visibility: item.visibility })),
       schedules: schedules.map((item) => ({ title: item.title, date: item.date, note: item.note, remind: item.remind, visibility: item.visibility })),
       wishes: wishes.map((item) => ({ title: item.title, targetDate: item.targetDate, status: item.status, completedAt: item.completedAt, place: item.place, visibility: item.visibility })),
       decisions: decisions.map((item) => ({ title: item.title, options: item.options, result: item.result, createdAt: item.createdAt })),

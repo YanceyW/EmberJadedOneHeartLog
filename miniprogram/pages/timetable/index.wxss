@@ -91,6 +91,12 @@
   opacity: 0.45;
 }
 
+/* 回家周的周六日：格子还在，只是写上「回家」 */
+.cell.is-off {
+  background: #f6efec;
+  color: #b6a09a;
+}
+
 .grid-row {
   display: flex;
   align-items: stretch;

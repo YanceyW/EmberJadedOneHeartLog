@@ -5,9 +5,22 @@ const mediaCache = require("../../utils/media-cache");
 
 const ITEMS = [
   {
+    key: "location",
     scope: "scope.userLocation",
-    name: "位置权限",
-    desc: "查询当地天气和记录足迹。坐标只在用户主动操作时读取",
+    name: "位置信息",
+    desc: "查询天气、记录足迹和照片拍摄地点",
+  },
+  {
+    key: "record",
+    scope: "scope.record",
+    name: "麦克风",
+    desc: "给时光胶囊录一段语音",
+  },
+  {
+    key: "saveAlbum",
+    scope: "scope.writePhotosAlbum",
+    name: "保存到相册",
+    desc: "保存原图、视频和旅行海报",
   },
 ];
 
@@ -139,11 +152,15 @@ Page({
       success: (res) => {
         const auth = res.authSetting || {};
         this.setData({
-          items: ITEMS.map((item) => ({
-            ...item,
-            status: this.statusText(auth[item.scope]),
-            granted: auth[item.scope] === true,
-          })),
+          items: ITEMS.map((item) => {
+            const value = auth[item.scope];
+            return {
+              ...item,
+              status: this.statusText(value),
+              granted: value === true,
+              known: value !== undefined,
+            };
+          }),
         });
       },
     });
@@ -156,19 +173,16 @@ Page({
   },
 
   onItem(event) {
-    const scope = event.currentTarget.dataset.scope;
-    wx.getSetting({
-      success: (res) => {
-        const current = (res.authSetting || {})[scope];
-        if (current === false || current === true) {
-          wx.openSetting({ complete: () => this.refresh() });
-          return;
-        }
-        wx.authorize({
-          scope,
-          complete: () => this.refresh(),
-        });
-      },
+    const key = event.currentTarget.dataset.key;
+    const item = (this.data.items || []).find((entry) => entry.key === key);
+    if (!item) return;
+    if (item.known) {
+      wx.openSetting({ complete: () => this.refresh() });
+      return;
+    }
+    wx.authorize({
+      scope: item.scope,
+      complete: () => this.refresh(),
     });
   },
 
@@ -200,7 +214,14 @@ Page({
           wx.hideLoading();
           if (wx.shareFileMessage) {
             await new Promise((resolve) => {
-              wx.shareFileMessage({ filePath, fileName: name, complete: resolve });
+              wx.shareFileMessage({
+                filePath,
+                fileName: name,
+                complete: resolve,
+                fail: () => {
+                  wx.showModal({ title: "已生成", content: `文件已保存到小程序本地：${name}`, showCancel: false });
+                },
+              });
             });
           } else {
             wx.showModal({ title: "已生成", content: `文件已保存到小程序本地：${name}`, showCancel: false });
@@ -238,7 +259,7 @@ Page({
       confirmColor: "#c0555f",
       success: (res) => {
         if (!res.confirm) return;
-        if (res.content !== undefined && String(res.content).trim() !== "清空") {
+        if (String(res.content || "").trim() !== "清空") {
           wx.showToast({ title: "没有输入「清空」，已取消", icon: "none" });
           return;
         }

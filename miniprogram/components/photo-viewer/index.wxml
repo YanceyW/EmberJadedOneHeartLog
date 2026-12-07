@@ -44,7 +44,7 @@
         <text>{{likes.length}}</text>
       </view>
       <view class="act" bindtap="saveImage">保存</view>
-      <view class="act danger" wx:if="{{current_meta.mine}}" bindtap="askDelete">删除</view>
+      <view class="act danger" wx:if="{{current_meta.mine && allowDelete}}" bindtap="askDelete">删除</view>
     </view>
     <scroll-view class="comments" scroll-y wx:if="{{comments.length}}">
       <view class="comment" wx:for="{{comments}}" wx:key="at">

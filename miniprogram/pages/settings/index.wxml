@@ -1,13 +1,13 @@
 <view class="page">
   <view class="group-title">权限</view>
-  <view class="card item" wx:for="{{items}}" wx:key="scope" data-scope="{{item.scope}}" bindtap="onItem">
+  <view class="card item" wx:for="{{items}}" wx:key="key" data-key="{{item.key}}" bindtap="onItem">
     <view class="grow">
       <view>{{item.name}}</view>
       <view class="muted">{{item.desc}}</view>
     </view>
     <view class="status {{item.granted ? 'on' : ''}}">{{item.status}}</view>
   </view>
-  <view class="muted note">进入小程序时会询问正在使用的权限。拒绝之后，微信不会再自动弹出，请在这里重新打开。</view>
+  <view class="muted note">位置信息、麦克风和保存到相册可以在微信里单独开关。选照片、拍照和手机系统权限会在第一次用到时由微信询问一次。</view>
 
   <view class="group-title">订阅推送</view>
   <view class="card item" bindtap="openNotify">

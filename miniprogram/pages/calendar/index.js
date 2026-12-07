@@ -1,23 +1,18 @@
 const app = getApp();
 const { buildMarks } = require("../../utils/cycle");
-const { addDays, anniversaryOn, anniversaryIndex, chineseDate, diffDays, displayDate, nextOccurrence, pad, todayString } = require("../../utils/date");
+const { addDays, displayDate, pad, todayString } = require("../../utils/date");
 const { defaultRemind, normalizeRemind } = require("../../utils/remind");
 const subscribe = require("../../utils/subscribe");
 const { getSheetInset, getTabClearance, watchTabClearance } = require("../../utils/layout");
 const { setOverlay } = require("../../utils/overlay");
-
-function readChineseDate(text) {
-  const matched = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(text || ""));
-  if (!matched) {
-    return null;
-  }
-  return { year: Number(matched[1]), month: Number(matched[2]), day: Number(matched[3]) };
-}
 const { loadFilter, saveFilter } = require("../../utils/filter");
-const { markDay, birthText, birthFrom, buildBirth, indexFromBirth, ganZhiPillars } = require("../../utils/lunar");
-const { dayAlmanac } = require("../../utils/almanac");
-const { birthdayPhrase, occursOn } = require("../../utils/birthday");
+const { markDay, lunarToSolar, ganZhiPillars } = require("../../utils/lunar");
+const { dayAlmanac, dayDetail } = require("../../utils/almanac");
+const { birthdayPhrase, nextBirthday, occursOn: birthdayOccursOn } = require("../../utils/birthday");
+const { nextOccurrenceOf, occurrenceIndexOn, occursOn } = require("../../utils/occurrence");
 const festivals = require("../../utils/festivals");
+const upcoming = require("../../utils/upcoming");
+const terms = require("../../utils/solar-terms");
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 
@@ -53,9 +48,13 @@ Component({
     hint: "",
     todayYi: "",
     todayJi: "",
+    termLine: "",
+    moonLine: "",
+    dayFacts: [],
     almanacHint: "点一天看黄历",
     holidaysStale: "",
     tabClearance: 120,
+    today: "",
     sheetInset: getSheetInset(),
   },
   properties: {
@@ -178,6 +177,7 @@ Component({
     const lunarTitle = String(marked.lunarFull || "").replace(/^\d+年/, "");
     const week = "日一二三四五六"[new Date(year, month - 1, day).getDay()] || "";
     const almanac = dayAlmanac(year, month, day);
+    const detail = dayDetail(year, month, day);
     const pillars = ganZhiPillars(year, month, day, new Date().getHours());
     this.setData({
       focusDate: date,
@@ -187,10 +187,42 @@ Component({
       focusHoliday: this.holidayLine(date),
       dayItems: this.itemsOn(date),
       pillars,
+      termLine: this.termLine(detail),
+      moonLine: detail && detail.moon ? `月相 · ${detail.moon}` : "",
+      dayFacts: this.dayFacts(detail),
       todayYi: almanac ? almanac.yi : "",
       todayJi: almanac ? almanac.ji : "",
       almanacHint: almanac ? "" : "这一年不显示黄历",
     });
+  },
+
+  /** 「大雪 · 距冬至 15 天」；只有下一个节气时写「距冬至 15 天」。 */
+  termLine(detail) {
+    if (!detail) {
+      return "";
+    }
+    const next = detail.nextTerm;
+    if (detail.term && next) {
+      return `${detail.term} · 距${next.name} ${next.daysLeft} 天`;
+    }
+    if (detail.term) {
+      return detail.term;
+    }
+    return next ? `距${next.name} ${next.daysLeft} 天` : "";
+  },
+
+  /** 星宿、值神、冲煞、彭祖百忌这些，用一行小字排开。 */
+  dayFacts(detail) {
+    if (!detail) {
+      return [];
+    }
+    return [
+      detail.xiu ? `星宿 ${detail.xiu}${detail.xiuLuck ? `（${detail.xiuLuck}）` : ""}` : "",
+      detail.zhiXing ? `值神 ${detail.zhiXing}` : "",
+      detail.chong ? `冲 ${detail.chong}${detail.sha ? ` 煞${detail.sha}` : ""}` : "",
+      detail.ganZhi ? `${detail.shengXiao}年 ${detail.ganZhi}日` : "",
+      detail.pengZu ? `彭祖 ${detail.pengZu}` : "",
+    ].filter(Boolean);
   },
 
   /** 「国庆节 · 10月1日至7日放假，9月20日、10月10日上班」 */
@@ -245,20 +277,11 @@ Component({
   },
 
   anniversariesOn(date) {
-    const year = Number(date.slice(0, 4));
-    return (this.session.anniversaries || []).filter((item) => {
-      if (anniversaryOn(year, item.month, item.day) !== date) {
-        return false;
-      }
-      if (item.yearly !== false) {
-        return true;
-      }
-      return new Date(item.createdAt || 0).getFullYear() === year;
-    });
+    return (this.session.anniversaries || []).filter((item) => occursOn(item, date));
   },
 
   birthdaysOn(date) {
-    return (this.session.birthdays || []).filter((item) => occursOn(item, date));
+    return (this.session.birthdays || []).filter((item) => birthdayOccursOn(item, date));
   },
 
   schedulesOn(date) {
@@ -278,6 +301,8 @@ Component({
       const icons = this.iconsFor(date, marks);
       const marked = markDay(this.year, this.month, day);
       const holiday = festivals.holidayOf(date);
+      // 有假期就写假期名，没有就写节气（大雪、冬至…），再没有才写农历日
+      const term = terms.termOf(date);
       cells.push({
         key: date,
         empty: false,
@@ -288,7 +313,8 @@ Component({
         lunarFull: marked.lunarFull,
         rest: !!holiday && holiday.type === "holiday",
         work: !!holiday && holiday.type === "workday",
-        festival: holiday ? holiday.name : "",
+        festival: holiday ? holiday.name : term,
+        isTerm: !holiday && !!term,
         icons: icons.slice(0, 3),
         more: Math.max(0, icons.length - 3),
       });
@@ -296,64 +322,18 @@ Component({
     while (cells.length % 7 !== 0) {
       cells.push({ empty: true, key: `tail-${cells.length}` });
     }
+    const list = this.buildUpcoming(marks);
     this.setData({
       title: `${this.year}年${this.month}月`,
       cells,
-      upcoming: this.buildUpcoming(marks),
-      preview: this.buildUpcoming(marks).slice(0, 3),
+      today: todayString(),
+      upcoming: list,
     });
     this.measureMonth();
   },
 
   buildUpcoming(marks) {
-    const today = todayString();
-    const end = addDays(today, 30);
-    const items = [];
-    if (marks.predictedStart && marks.predictedStart >= today && marks.predictedStart <= end) {
-      items.push({ id: "period", kind: "period", date: marks.predictedStart, title: "预计经期开始" });
-    }
-    const todayYear = Number(today.slice(0, 4));
-    (this.session.anniversaries || []).forEach((item) => {
-      if (item.yearly === false && new Date(item.createdAt || 0).getFullYear() !== todayYear) {
-        return;
-      }
-      const thisYear = anniversaryOn(todayYear, item.month, item.day);
-      const next = item.yearly === false ? thisYear : thisYear >= today ? thisYear : anniversaryOn(todayYear + 1, item.month, item.day);
-      if (next >= today && next <= end) {
-        const count = item.yearly !== false ? anniversaryIndex(item.year, item.month, item.day, today) : 0;
-        items.push({
-          id: item._id,
-          kind: "anniversary",
-          date: next,
-          title: count ? `${item.title} · 第${count}个` : item.title,
-        });
-      }
-    });
-    (this.session.birthdays || []).forEach((item) => {
-      const info = birthdayPhrase(item, today);
-      if (info.date && info.date >= today && info.date <= end) {
-        items.push({ id: item._id, kind: "birthday", date: info.date, title: item.title, label: info.text });
-      }
-    });
-    (this.session.schedules || []).forEach((item) => {
-      if (item.date >= today && item.date <= end) {
-        items.push({ id: item._id, kind: "schedule", date: item.date, title: item.title });
-      }
-    });
-    (this.session.capsules || []).forEach((item) => {
-      if (item.openAt >= today && item.openAt <= end) {
-        items.push({ id: item.id, kind: "capsule", date: item.openAt, title: `时光胶囊「${item.title}」可以开启` });
-      }
-    });
-    festivals.nextOffDays(today, end).forEach((item) => {
-      const title = item.type === "workday" ? `${item.name}调休上班` : item.ongoing ? `${item.name}（到 ${displayDate(item.to)}）` : `${item.name}放假`;
-      items.push({ id: `holiday-${item.date}`, kind: "holiday", date: item.date, title });
-    });
-    items.sort((left, right) => (left.date < right.date ? -1 : 1));
-    return items.map((item) => ({
-      ...item,
-      label: item.label || `${displayDate(item.date)} · 还有 ${diffDays(today, item.date)} 天`,
-    }));
+    return upcoming.build(this.session, marks, todayString(), 30);
   },
 
   onMonthStart(event) {
@@ -513,7 +493,7 @@ Component({
     if (marks.ovulation.has(date)) items.push({ kind: "text", id: `ovulation-${date}`, title: "排卵日，仅供参考" });
     else if (marks.fertile.has(date)) items.push({ kind: "text", id: `fertile-${date}`, title: "易孕期，仅供参考" });
     this.anniversariesOn(date).forEach((item) => {
-      const count = item.yearly !== false ? anniversaryIndex(item.year, item.month, item.day, todayString()) : 0;
+      const count = occurrenceIndexOn(item, date);
       items.push({
         kind: "anniversary",
         id: item._id,
@@ -592,7 +572,8 @@ Component({
   openUpcoming(event) {
     const id = event.currentTarget.dataset.id;
     const kind = event.currentTarget.dataset.kind;
-    if (kind === "capsule") {
+    // 节气、节日、假期、调休、胶囊没有可编辑的记录，点一下只展示
+    if (kind === "capsule" || kind === "term" || kind === "festival" || kind === "holiday" || kind === "workday") {
       return;
     }
     const item = (this.data.upcoming || []).find((entry) => entry.id === id);
@@ -604,7 +585,7 @@ Component({
       detailId: id,
       detailKind: kind,
       detailTitle: item.title,
-      detailLabel: item.label,
+      detailLabel: item.sub ? `${item.label} · ${item.sub}` : item.label,
       canManage: item.id !== "period",
     });
   },
@@ -681,9 +662,11 @@ Component({
     const month = found ? found.month : Number(date.slice(5, 7));
     const day = found ? found.day : Number(date.slice(8, 10));
     const leap = !!(found && found.leap);
-    const code = calendar === "lunar" ? `${year}-${leap ? "L" : ""}${pad(month)}-${pad(day)}` : `${year}-${pad(month)}-${pad(day)}`;
-    const birthIndex = indexFromBirth(calendar, code) || buildBirth([calendar === "lunar" ? 1 : 0, 80, 0, 0]).index;
-    const built = buildBirth(birthIndex);
+    const solarDate = found && found.solarDate
+      ? found.solarDate
+      : calendar === "lunar"
+        ? lunarToSolar(year, month, day, leap)
+        : `${year}-${pad(month)}-${pad(day)}`;
     this.setData({
       sheet: "birthday",
       form: {
@@ -694,40 +677,23 @@ Component({
         month,
         day,
         leap,
-        dateText: calendar === "lunar" ? birthText("lunar", code) : chineseDate(year, month, day),
-        anniversaryDate: `${year}-${pad(month)}-${pad(day)}`,
+        anniversaryDate: solarDate || date,
         visibility: found ? found.visibility : "both",
         remind: found ? normalizeRemind(found.remind) : defaultRemind(0),
-        birthRange: built.range,
-        birthIndex: built.index,
       },
     });
     this.syncRemindDate();
   },
 
-  onBirthdayColumn(event) {
-    const birthIndex = (this.data.form.birthIndex || []).slice();
-    birthIndex[event.detail.column] = event.detail.value;
-    if (event.detail.column < 3) birthIndex[3] = 0;
-    if (event.detail.column < 2) birthIndex[2] = 0;
-    const built = buildBirth(birthIndex);
-    this.setData({ "form.birthRange": built.range, "form.birthIndex": built.index });
-  },
-
-  onBirthdayLunar(event) {
-    const picked = birthFrom(event.detail.value);
-    const matched = /^(\d{4})-(L)?(\d{2})-(\d{2})$/.exec(picked.date || "");
-    if (!matched || picked.calendar !== "lunar") {
-      return;
-    }
+  onBirthdayPick(event) {
+    const picked = event.detail;
     this.setData({
-      "form.calendar": "lunar",
-      "form.year": Number(matched[1]),
-      "form.month": Number(matched[3]),
-      "form.day": Number(matched[4]),
-      "form.leap": !!matched[2],
-      "form.dateText": birthText("lunar", picked.date),
-      "form.birthIndex": picked.index,
+      "form.calendar": picked.calendar,
+      "form.year": picked.year,
+      "form.month": picked.month,
+      "form.day": picked.day,
+      "form.leap": !!picked.leap,
+      "form.anniversaryDate": picked.solar,
     });
     this.syncRemindDate();
   },
@@ -735,9 +701,16 @@ Component({
   startAnniversary(event) {
     const found = (this.session.anniversaries || []).find((item) => item._id === event.currentTarget.dataset.id);
     const date = this.data.selectedDate;
+    const calendar = found && found.calendar === "lunar" ? "lunar" : "solar";
     const year = found && found.year ? found.year : Number(date.slice(0, 4));
     const month = found ? found.month : Number(date.slice(5, 7));
     const day = found ? found.day : Number(date.slice(8, 10));
+    const leap = !!(found && found.leap);
+    const solarDate = found && found.solarDate
+      ? found.solarDate
+      : calendar === "lunar"
+        ? lunarToSolar(year, month, day, leap)
+        : `${year}-${pad(month)}-${pad(day)}`;
     this.setData({
       sheet: "anniversary",
       form: {
@@ -747,12 +720,26 @@ Component({
         year,
         month,
         day,
-        dateText: chineseDate(year, month, day),
-        anniversaryDate: `${year}-${pad(month)}-${pad(day)}`,
+        calendar,
+        leap,
+        anniversaryDate: solarDate || date,
         yearly: found ? found.yearly !== false : true,
         visibility: found ? found.visibility : "both",
         remind: found ? normalizeRemind(found.remind) : defaultRemind(0),
       },
+    });
+    this.syncRemindDate();
+  },
+
+  onAnniversaryPick(event) {
+    const picked = event.detail;
+    this.setData({
+      "form.calendar": picked.calendar,
+      "form.year": picked.year,
+      "form.month": picked.month,
+      "form.day": picked.day,
+      "form.leap": !!picked.leap,
+      "form.anniversaryDate": picked.solar,
     });
     this.syncRemindDate();
   },
@@ -773,19 +760,14 @@ Component({
       return /^\d{4}-\d{2}-\d{2}$/.test(form.date || "") ? form.date : "";
     }
     if (sheet === "birthday") {
-      if (form.calendar === "lunar" || !form.month || !form.day) {
-        return "";
-      }
-      return nextOccurrence(form.month, form.day, today);
+      const next = nextBirthday(form, today);
+      return next ? next.date : "";
     }
     if (sheet === "anniversary") {
       if (!form.month || !form.day) {
         return "";
       }
-      if (form.yearly === false) {
-        return anniversaryOn(form.year || Number(today.slice(0, 4)), form.month, form.day);
-      }
-      return nextOccurrence(form.month, form.day, today);
+      return nextOccurrenceOf(form, today);
     }
     return "";
   },
@@ -798,44 +780,18 @@ Component({
     this.setData({ "form.remind": event.detail });
   },
 
-  onAnniversaryDate(event) {
-    const value = event.detail.value || "";
-    const year = Number(value.slice(0, 4));
-    const month = Number(value.slice(5, 7));
-    const day = Number(value.slice(8, 10));
-    this.setData({
-      "form.year": year,
-      "form.month": month,
-      "form.day": day,
-      "form.anniversaryDate": value,
-      "form.dateText": chineseDate(year, month, day),
-    });
-    this.syncRemindDate();
-  },
-
-  onAnniversaryText(event) {
-    const parsed = readChineseDate(event.detail.value);
-    if (!parsed) {
-      wx.showToast({ title: "写成 2018年11月26日", icon: "none" });
-      return;
+  onDatePick(event) {
+    const key = event.currentTarget.dataset.key;
+    this.setData({ [`form.${key}`]: event.detail.solar });
+    if (key === "date") {
+      this.syncRemindDate();
     }
-    this.setData({
-      "form.year": parsed.year,
-      "form.month": parsed.month,
-      "form.day": parsed.day,
-      "form.anniversaryDate": `${parsed.year}-${pad(parsed.month)}-${pad(parsed.day)}`,
-      "form.dateText": chineseDate(parsed.year, parsed.month, parsed.day),
-    });
-    this.syncRemindDate();
   },
 
   onForm(event) {
     const key = event.currentTarget.dataset.key;
     const value = event.detail.value;
     this.setData({ [`form.${key}`]: value });
-    if (key === "date") {
-      this.syncRemindDate();
-    }
   },
 
   setForm(event) {
@@ -844,7 +800,7 @@ Component({
     if (value === "true") value = true;
     if (value === "false") value = false;
     this.setData({ [`form.${key}`]: value });
-    if (key === "yearly" || key === "calendar") {
+    if (key === "yearly") {
       this.syncRemindDate();
     }
   },
@@ -870,21 +826,21 @@ Component({
   },
 
   async saveBirthday() {
-    const asked = subscribe.request(["birthday"]);
+    const asked = this.data.form.remind && this.data.form.remind.enabled ? subscribe.request(["birthday"]) : null;
     const result = await app.call("saveBirthday", this.data.form);
     this.afterSave(result);
     await asked;
   },
 
   async saveAnniversary() {
-    const asked = subscribe.request(["anniversary"]);
+    const asked = this.data.form.remind && this.data.form.remind.enabled ? subscribe.request(["anniversary"]) : null;
     const result = await app.call("saveAnniversary", this.data.form);
     this.afterSave(result);
     await asked;
   },
 
   async saveSchedule() {
-    const asked = subscribe.request(["schedule", "note"]);
+    const asked = this.data.form.remind && this.data.form.remind.enabled ? subscribe.request(["schedule", "note"]) : null;
     const result = await app.call("saveSchedule", this.data.form);
     this.afterSave(result);
     await asked;

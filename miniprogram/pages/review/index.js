@@ -225,7 +225,7 @@ Page({
     if (!share) {
       const allowed = await privacy.ensurePrivacy();
       if (!allowed) {
-        wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+        wx.showToast({ title: "需要先同意隐私协议", icon: "none" });
         return;
       }
     }
@@ -244,13 +244,15 @@ Page({
         let saved = true;
         await new Promise((resolve, reject) => {
           wx.saveImageToPhotosAlbum({ filePath: path, success: resolve, fail: reject });
-        }).catch(() => {
+        }).catch((error) => {
           saved = false;
-          wx.showModal({
-            title: "保存失败",
-            content: "需要在设置里允许保存到相册",
-            showCancel: false,
-          });
+          if (!privacy.guideAuthError(error, "保存到相册")) {
+            wx.showModal({
+              title: "保存失败",
+              content: "请稍后再试",
+              showCancel: false,
+            });
+          }
         });
         if (saved) {
           wx.showToast({ title: "已保存", icon: "none" });

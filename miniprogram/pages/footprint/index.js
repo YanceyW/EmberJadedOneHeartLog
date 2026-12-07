@@ -216,7 +216,7 @@ Page({
     if (this.data.locating) return;
     const allowed = await privacy.ensurePrivacy();
     if (!allowed) {
-      wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+      wx.showToast({ title: "需要先同意隐私协议", icon: "none" });
       return;
     }
     this.setData({ locating: true });
@@ -257,10 +257,10 @@ Page({
     this.setData({ "form.note": event.detail.value });
   },
   onStart(event) {
-    this.setData({ "form.startDate": event.detail.value });
+    this.setData({ "form.startDate": event.detail.solar });
   },
   onEnd(event) {
-    this.setData({ "form.endDate": event.detail.value });
+    this.setData({ "form.endDate": event.detail.solar });
   },
   onCategory(event) {
     this.setData({ "form.category": event.currentTarget.dataset.key });

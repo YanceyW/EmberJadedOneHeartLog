@@ -8,6 +8,7 @@ Component({
     items: { type: Array, value: [] },
     index: { type: Number, value: 0 },
     show: { type: Boolean, value: false },
+    allowDelete: { type: Boolean, value: false },
   },
   data: {
     current: 0,
@@ -196,15 +197,20 @@ Component({
 
     async saveImage() {
       const item = this.data.current_meta;
-      if (!item || item.kind === "video") {
-        wx.showToast({ title: "视频请用右上角保存", icon: "none" });
-        return;
-      }
-      const src = this.data.originalUrl || this.data.previewUrl || item.thumbUrl;
-      if (!src) return;
+      if (!item) return;
       const allowed = await privacy.ensurePrivacy();
       if (!allowed) {
-        wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+        wx.showToast({ title: "需要先同意隐私协议", icon: "none" });
+        return;
+      }
+      let src = "";
+      if (item.kind === "video") {
+        src = this.data.videoUrl || (await this.ensureDetail("playback")) || (await this.ensureDetail("original"));
+      } else {
+        src = this.data.originalUrl || this.data.previewUrl || item.thumbUrl;
+      }
+      if (!src) {
+        wx.showToast({ title: "还没载入好，稍后再试", icon: "none" });
         return;
       }
       wx.showLoading({ title: "保存中" });
@@ -217,13 +223,20 @@ Component({
           path = res.tempFilePath;
         }
         await new Promise((resolve, reject) => {
-          wx.saveImageToPhotosAlbum({ filePath: path, success: resolve, fail: reject });
+          const save = item.kind === "video" ? wx.saveVideoToPhotosAlbum : wx.saveImageToPhotosAlbum;
+          if (!save) {
+            reject(new Error("当前微信版本不支持保存"));
+            return;
+          }
+          save({ filePath: path, success: resolve, fail: reject });
         });
         wx.hideLoading();
         wx.showToast({ title: "已保存", icon: "none" });
       } catch (error) {
         wx.hideLoading();
-        wx.showToast({ title: "保存失败，检查相册权限", icon: "none" });
+        if (!privacy.guideAuthError(error, "保存到相册")) {
+          wx.showToast({ title: "保存失败，请稍后再试", icon: "none" });
+        }
       }
     },
     askDelete() {

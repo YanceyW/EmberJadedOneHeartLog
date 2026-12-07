@@ -3,7 +3,6 @@ const uploader = require("../../utils/upload");
 const loader = require("../../utils/media-loader");
 const privacy = require("../../utils/privacy");
 const exif = require("../../utils/exif");
-const albumIds = require("../../utils/album-ids");
 const { todayString } = require("../../utils/date");
 
 const GEO_CACHE_MS = 10 * 60 * 1000;
@@ -218,9 +217,10 @@ Page({
 
   openViewer(event) {
     const id = event.currentTarget.dataset.id;
-    const index = this.data.flat.findIndex((item) => item.id === id);
+    const list = event.currentTarget.dataset.source === "memories" ? this.data.memories : this.data.flat;
+    const index = (list || []).findIndex((item) => item.id === id);
     if (index < 0) return;
-    this.setData({ viewerItems: this.data.flat, viewerIndex: index, viewerOpen: true });
+    this.setData({ viewerItems: list, viewerIndex: index, viewerOpen: true });
   },
 
   closeViewer() {
@@ -286,17 +286,23 @@ Page({
   async pickMedia() {
     const allowed = await privacy.ensurePrivacy();
     if (!allowed) {
-      wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+      wx.showToast({ title: "需要先同意隐私协议", icon: "none" });
+      return;
+    }
+    const current = this.data.selected || [];
+    const room = 10 - current.length;
+    if (room <= 0) {
+      wx.showToast({ title: "照片最多 9 张，视频最多 1 条", icon: "none" });
       return;
     }
     wx.chooseMedia({
-      count: 9,
+      count: Math.min(9, room),
       mediaType: ["image", "video"],
       sourceType: ["album", "camera"],
       sizeType: ["original"],
-      maxDuration: 600,
-      success: (res) => {
-        this.autoLocate();
+      // 微信只接受 3-60 秒，传更大的值会直接失败，表现为点了没反应。
+      maxDuration: 60,
+      success: async (res) => {
         const files = (res.tempFiles || []).map((file) => ({
           raw: file,
           kind: file.fileType === "video" ? "video" : "image",
@@ -304,19 +310,54 @@ Page({
           size: file.size || 0,
           duration: file.duration || 0,
         }));
-        const videos = files.filter((item) => item.kind === "video").slice(0, 1);
-        const images = files.filter((item) => item.kind === "image").slice(0, 9);
-        this.decorateSelection(images.concat(videos));
+        const existingImages = current.filter((item) => item.kind === "image");
+        const existingVideos = current.filter((item) => item.kind === "video");
+        const pickedImages = files.filter((item) => item.kind === "image").slice(0, Math.max(0, 9 - existingImages.length));
+        const pickedVideos = existingVideos.length ? [] : files.filter((item) => item.kind === "video").slice(0, 1);
+        if (files.length && existingImages.length + existingVideos.length + pickedImages.length + pickedVideos.length < current.length + files.length) {
+          wx.showToast({ title: "照片最多 9 张、视频最多 1 条，多的没有加进来", icon: "none" });
+        }
+        const added = await this.decorateFiles(pickedImages.concat(pickedVideos));
+        if (!added.length) return;
+        this.setData(
+          { selected: existingImages.concat(existingVideos).concat(added) },
+          () => this.refreshSelectionSummary()
+        );
+        this.autoLocate();
       },
-      fail: () => {},
+      fail: (error) => this.showChooseMediaError(error),
     });
   },
 
-  async decorateSelection(files) {
+  /** 只记录真实原因，给用户看简单、能理解的提示。 */
+  showChooseMediaError(error) {
+    const detail = String((error && (error.errMsg || error.message)) || "");
+    if (/cancel/i.test(detail)) return;
+    console.error("选择照片/视频失败", error);
+    if (/auth|permission|deny|system/i.test(detail)) {
+      wx.showModal({
+        title: "相册打不开",
+        content: "请检查手机设置里是否允许微信访问照片和相机，然后再试。",
+        confirmText: "去设置",
+        success: (res) => {
+          if (!res.confirm) return;
+          if (wx.openAppAuthorizeSetting) {
+            wx.openAppAuthorizeSetting({});
+          } else {
+            wx.openSetting({});
+          }
+        },
+      });
+      return;
+    }
+    wx.showToast({ title: "打开相册失败，请稍后再试", icon: "none" });
+  },
+
+  async decorateFiles(files) {
     const fallbackDate = this.data.form.date || todayString();
     const fallbackPlace = this.data.form.place;
-    const list = await Promise.all(
-      files.map(async (file) => {
+    return Promise.all(
+      (files || []).map(async (file) => {
         const next = Object.assign({}, file, {
           takenAt: fallbackDate,
           place: fallbackPlace,
@@ -346,7 +387,6 @@ Page({
         return next;
       })
     );
-    this.setData({ selected: list }, () => this.refreshSelectionSummary());
   },
 
   async reverseOnce(latitude, longitude) {
@@ -434,7 +474,7 @@ Page({
   },
 
   onEditDate(event) {
-    this.setData({ "editItem.takenAt": event.detail.value, "editItem.dateAuto": false });
+    this.setData({ "editItem.takenAt": event.detail.solar, "editItem.dateAuto": false });
   },
 
   onEditPlaceText(event) {
@@ -488,7 +528,7 @@ Page({
   },
 
   onDate(event) {
-    const date = event.detail.value;
+    const date = event.detail.solar;
     const list = this.data.selected.map((item) => {
       if (item.dateAuto || item.dateEdited) return item;
       return Object.assign({}, item, { takenAt: date });
@@ -523,7 +563,7 @@ Page({
     if (this.data.placeLoading) return;
     const allowed = await privacy.ensurePrivacy();
     if (!allowed) {
-      wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+      wx.showToast({ title: "需要先同意隐私协议", icon: "none" });
       return;
     }
     this.setData({ placeLoading: true });

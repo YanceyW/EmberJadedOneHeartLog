@@ -9,18 +9,18 @@
 
   <block wx:if="{{built}}">
     <view class="week-row" wx:if="{{cycleText}}" bindtap="tapWeekState">
-      <view class="week-state {{state === 'home' ? 'is-home' : ''}}">本周{{state === 'home' ? '回家' : '上课'}}</view>
+      <view class="week-state {{state === 'home' ? 'is-home' : ''}}">{{state === 'home' ? '本周回家周' : '本周上课'}}</view>
       <view class="week-cycle">{{cycleText}}</view>
       <view class="week-more">切换 ›</view>
     </view>
     <view class="week-row" wx:else>
-      <view class="week-state {{state === 'home' ? 'is-home' : ''}}">本周{{state === 'home' ? '回家' : '上课'}}</view>
+      <view class="week-state {{state === 'home' ? 'is-home' : ''}}">{{state === 'home' ? '本周回家周' : '本周上课'}}</view>
     </view>
 
-    <view class="week-banner" wx:if="{{state === 'home'}}">这周回家，好好休息</view>
+    <view class="week-banner" wx:if="{{state === 'home'}}">这周回家：周一到周五照常上课，周六日不上课</view>
     <view class="holiday-banner" wx:if="{{weekHoliday}}">{{weekHoliday}}</view>
 
-    <view class="board {{state === 'home' ? 'is-faded' : ''}}">
+    <view class="board">
       <view class="grid-row is-head">
         <view class="grid-time"></view>
         <view class="grid-cells">
@@ -46,7 +46,7 @@
           </view>
           <view class="grid-cells">
             <view
-              class="cell {{cell.disabled ? 'is-off' : (cell.empty ? 'is-empty' : 'tone-' + cell.tone)}} {{cell.isToday ? 'is-today' : ''}} {{index === 5 ? 'gap-before' : ''}}"
+              class="cell {{cell.disabled ? 'is-off' : (cell.empty ? 'is-empty' : 'tone-' + cell.tone)}} {{cell.off ? 'is-off' : ''}} {{cell.isToday ? 'is-today' : ''}} {{index === 5 ? 'gap-before' : ''}}"
               wx:for="{{item.cells}}"
               wx:for-item="cell"
               wx:key="day"
@@ -54,7 +54,7 @@
               data-period="{{cell.period}}"
               bindtap="openCell"
             >
-              <view class="cell-text" wx:if="{{!cell.disabled}}">{{cell.text}}</view>
+              <view class="cell-text" wx:if="{{!cell.disabled}}">{{cell.off ? '回家' : cell.text}}</view>
             </view>
           </view>
           <view class="grid-time is-right" wx:if="{{weekendDiffers}}">

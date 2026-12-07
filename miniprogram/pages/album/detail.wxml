@@ -27,7 +27,7 @@
     </view>
   </view>
 
-  <view class="muted empty" wx:if="{{!photos.length && !loading}}">这个相册还没有照片。去「时间」里点照片，选「加入相册」。</view>
+  <view class="muted empty" wx:if="{{!photos.length && !loading}}">这个相册还没有照片。上传照片时勾选它，就会收进来。</view>
   <view class="muted tip" wx:if="{{photos.length}}">长按照片可以设为相册封面</view>
 
   <view class="tail"></view>
@@ -36,6 +36,7 @@
     items="{{viewerItems}}"
     index="{{viewerIndex}}"
     show="{{viewerOpen}}"
+    allow-delete="{{true}}"
     bind:close="closeViewer"
     bind:delete="deletePhoto"
   />

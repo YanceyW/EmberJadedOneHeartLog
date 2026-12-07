@@ -3,13 +3,9 @@
     <view class="title">{{trip.title}}</view>
     <view class="muted" wx:if="{{!trip.mine}}">{{trip.startDate}} - {{trip.endDate}} · {{trip.days}} 天</view>
     <view class="muted date-row" wx:else>
-      <picker mode="date" value="{{trip.startDate}}" data-field="startDate" bindchange="changeDate">
-        <text class="date-pill">{{trip.startDate}}</text>
-      </picker>
+      <date-picker value="{{trip.startDate}}" data-field="startDate" compact placeholder="开始" bind:change="changeDate" />
       <text>至</text>
-      <picker mode="date" value="{{trip.endDate}}" data-field="endDate" bindchange="changeDate">
-        <text class="date-pill">{{trip.endDate}}</text>
-      </picker>
+      <date-picker value="{{trip.endDate}}" data-field="endDate" compact placeholder="结束" bind:change="changeDate" />
       <text>· {{trip.days}} 天</text>
     </view>
     <view class="muted">{{trip.footprintCount}} 个地方 · {{trip.cityCount}} 个城市</view>

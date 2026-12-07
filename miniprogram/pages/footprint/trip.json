@@ -1,6 +1,7 @@
 {
   "navigationBarTitleText": "旅程",
   "usingComponents": {
+    "date-picker": "/components/date-picker/index",
     "photo-viewer": "/components/photo-viewer/index"
   }
 }

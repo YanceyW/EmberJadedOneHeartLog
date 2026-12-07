@@ -36,6 +36,7 @@
           src="{{item.thumbUrl}}"
           mode="aspectFill"
           data-id="{{item.id}}"
+          data-source="memories"
           bindtap="openViewer"
         />
       </scroll-view>
@@ -96,6 +97,7 @@
     items="{{viewerItems}}"
     index="{{viewerIndex}}"
     show="{{viewerOpen}}"
+    allow-delete="{{true}}"
     bind:close="closeViewer"
     bind:delete="deletePhoto"
   />
@@ -104,11 +106,11 @@
     <view class="sheet" catchtap="noop">
       <view class="sheet-head">
         <view class="sheet-title">上传到相册</view>
-        <view class="sheet-sub">照片最多 9 张；视频最多 1 条，不限时长</view>
+        <view class="sheet-sub">照片最多 9 张；视频最多 1 条，相册里的视频不限时长</view>
       </view>
       <scroll-view class="sheet-body" scroll-y>
         <view class="media-row">
-          <view class="media" wx:for="{{selected}}" wx:key="index">
+          <view class="media" wx:for="{{selected}}" wx:key="src">
             <image class="media-img" src="{{item.src}}" mode="aspectFill" data-index="{{index}}" bindtap="openItemEdit" />
             <view class="media-date" data-index="{{index}}" bindtap="openItemEdit">{{item.takenAt}}</view>
             <view class="media-city" wx:if="{{item.placeText}}">{{item.placeText}}</view>
@@ -123,9 +125,7 @@
 
         <view class="item-edit" wx:if="{{editIndex >= 0 && editItem}}">
           <view class="item-edit-head">第 {{editIndex + 1}} 个 · 单独改</view>
-          <picker mode="date" value="{{editItem.takenAt}}" bindchange="onEditDate">
-            <view class="field">{{editItem.takenAt}}{{editItem.dateAuto ? " · 自动" : ""}}</view>
-          </picker>
+          <date-picker value="{{editItem.takenAt}}" bind:change="onEditDate" />
           <view class="field-row">
             <input class="field grow" value="{{editItem.placeText}}" placeholder="地点" bindinput="onEditPlaceText" />
             <view class="locate" bindtap="editUseCurrent">当前位置</view>
@@ -144,9 +144,7 @@
         </view>
 
         <view class="label">默认日期（只补没有拍摄信息的照片）</view>
-        <picker mode="date" value="{{form.date}}" bindchange="onDate">
-          <view class="field">{{form.date}}</view>
-        </picker>
+        <date-picker value="{{form.date}}" bind:change="onDate" />
         <view class="mini-actions">
           <view class="mini" bindtap="applyAllDate">统一这批日期</view>
         </view>

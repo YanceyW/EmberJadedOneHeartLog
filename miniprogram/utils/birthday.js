@@ -1,29 +1,9 @@
-const { addDays, anniversaryOn, diffDays, todayString } = require("./date");
-const { leapMonth, solarToLunar } = require("./lunar");
-
-function sameLunar(lunar, item) {
-  if (!lunar || lunar.month !== Number(item.month) || lunar.day !== Number(item.day)) {
-    return false;
-  }
-  if (item.leap) {
-    if (lunar.isLeap) {
-      return true;
-    }
-    return leapMonth(lunar.year) !== Number(item.month);
-  }
-  return !lunar.isLeap;
-}
+const { diffDays, todayString } = require("./date");
+const { nextOccurrenceOf, occursOn: occursOnDay, lunarYearOf } = require("./occurrence");
 
 /** 这一天是不是这条生日。 */
 function occursOn(item, date) {
-  const [year, month, day] = String(date).split("-").map(Number);
-  if (!year || !month || !day) {
-    return false;
-  }
-  if (item.calendar === "lunar") {
-    return sameLunar(solarToLunar(year, month, day), item);
-  }
-  return anniversaryOn(year, item.month, item.day) === date;
+  return occursOnDay({ ...item, yearly: true }, date);
 }
 
 /** 下一次生日的阳历日期，以及现年龄和下一次的岁数。 */
@@ -33,26 +13,12 @@ function nextBirthday(item, today) {
     return null;
   }
   const from = today || todayString();
-  if (item.calendar === "lunar") {
-    let cursor = from;
-    for (let step = 0; step < 400; step += 1) {
-      const [year, month, day] = cursor.split("-").map(Number);
-      const lunar = solarToLunar(year, month, day);
-      if (sameLunar(lunar, item)) {
-        const nextAge = lunar.year - startYear;
-        const age = cursor === from ? nextAge : nextAge - 1;
-        return { date: cursor, age: Math.max(age, 0), nextAge: Math.max(nextAge, 0) };
-      }
-      cursor = addDays(cursor, 1);
-    }
+  const date = nextOccurrenceOf({ ...item, yearly: true }, from);
+  if (!date) {
     return null;
   }
-  const nowYear = Number(from.slice(0, 4));
-  let date = anniversaryOn(nowYear, item.month, item.day);
-  if (date < from) {
-    date = anniversaryOn(nowYear + 1, item.month, item.day);
-  }
-  const nextAge = Number(date.slice(0, 4)) - startYear;
+  const occurrenceYear = item.calendar === "lunar" ? lunarYearOf(date) : Number(date.slice(0, 4));
+  const nextAge = occurrenceYear - startYear;
   const age = date === from ? nextAge : nextAge - 1;
   return { date, age: Math.max(age, 0), nextAge: Math.max(nextAge, 0) };
 }

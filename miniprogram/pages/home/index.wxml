@@ -56,8 +56,10 @@
         <view class="sky-veil" wx:if="{{skyOn}}"></view>
         <view class="weather-copy">
         <view class="row-between">
-          <view>
-            <view class="place" wx:if="{{weatherPlace}}">{{weatherPlace}}</view>
+          <view class="place-wrap">
+            <picker mode="region" value="{{region}}" bindchange="onCity">
+              <view class="place">{{weatherPlace || cityName || '选择城市 · 点这里'}}<text class="place-caret">▾</text></view>
+            </picker>
             <view class="weather-chip" wx:if="{{weatherName}}">
               <weather-icon class="chip-icon" kind="{{weatherKind}}" tone="{{skyPhase}}" size="{{34}}" />
               <text class="weather-chip-text">{{weatherName}}</text>
@@ -82,9 +84,6 @@
         <view class="muted" wx:if="{{clothing}}">{{clothing}}</view>
         <view class="care" wx:if="{{care}}">{{care}}</view>
         <view class="muted" wx:if="{{weatherHint}}">{{weatherHint}}</view>
-        <picker wx:if="{{needCity}}" mode="region" value="{{region}}" bindchange="onCity">
-          <view class="picker">{{cityName || '选择城市'}}</view>
-        </picker>
         <view wx:if="{{needLocate}}" class="locate" bindtap="openPermissions">去设置里打开定位</view>
         <view class="sky-preview" wx:if="{{skyPreview}}">
           <view class="sky-choice {{skyPicked === item.key ? 'on' : ''}}" wx:for="{{skyChoices}}" wx:key="key" data-key="{{item.key}}" bindtap="pickSky">{{item.name}}</view>
@@ -120,7 +119,11 @@
 
       <view class="card next" wx:elif="{{card.key === 'next'}}" bindtap="openCalendar">
         <view class="section-title">临近</view>
-        <view>{{nextText}}</view>
+        <view class="next-row" wx:for="{{nextItems}}" wx:key="id">
+          <view class="next-main">{{item.title}}</view>
+          <view class="next-when">{{item.dateLabel}} · {{item.whenText}}</view>
+        </view>
+        <view wx:if="{{!nextItems.length}}">{{nextText}}</view>
       </view>
 
       <view class="card memory-card" wx:elif="{{card.key === 'album'}}" bindtap="openAlbum">

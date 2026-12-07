@@ -1,6 +1,18 @@
 // 小程序入口。云环境只在这里初始化一次。
 const { estimateTabClearance } = require("./utils/layout");
 
+// 用户不需要看到数据库、SDK、模板配置这类底层报错。
+const TECHNICAL_MESSAGE =
+  /document\.|database|FailedOperation|Cannot create field|errCode|errno|request fail|:fail|ECONN|ETIMEDOUT|socket|Mongo|TypeError|ReferenceError|SyntaxError|undefined|云函数|部署|后台|模板|接口|SDK|密钥|私钥|WX_|access_token|配置|错误码|errMsg|隐私协议/i;
+
+function friendlyMessage(message, fallback) {
+  const text = String(message || "").trim();
+  if (!text || TECHNICAL_MESSAGE.test(text) || !/[\u4e00-\u9fa5]/.test(text)) {
+    return fallback || "操作没成功，请稍后再试";
+  }
+  return text;
+}
+
 App({
   globalData: {
     env: "ydsglog-d0gvifdry2da871a2",
@@ -32,9 +44,10 @@ App({
         name: "api",
         data: { action, ...data },
       });
-      const result = res.result || { ok: false, message: "没有返回结果" };
+      const result = res.result || { ok: false, message: "网络不太好，请稍后再试" };
       if (!result.ok) {
         console.error("云函数业务失败", action, result.message);
+        return Object.assign({}, result, { message: friendlyMessage(result.message) });
       }
       return result;
     } catch (error) {
@@ -42,7 +55,7 @@ App({
       const detail = String((error && (error.errMsg || error.message)) || error || "");
       const message = /timeout|Failed to fetch|404012/i.test(detail)
         ? "网络超时，请再试一次"
-        : "云函数还没部署，或网络不可用";
+        : "网络不太好，请稍后再试";
       return { ok: false, message };
     }
   },

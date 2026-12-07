@@ -274,13 +274,17 @@
   display: flex;
 }
 
+.time-caret-arrow {
+  margin-left: 2rpx;
+}
+
 .time-caret {
-  width: 60rpx;
+  width: 78rpx;
   height: 64rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 22rpx;
+  font-size: 20rpx;
   color: #b08b91;
   background: #fbe7ea;
 }

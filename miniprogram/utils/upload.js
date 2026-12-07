@@ -158,10 +158,10 @@ function uploadAvatar(filePath, openid) {
     .then((compressed) => uploadFile(`avatar/${openid}/avatar.jpg`, compressed, null));
 }
 
-function uploadVoice(filePath, openid, duration) {
+function uploadVoice(filePath, openid, duration, onProgress) {
   const ext = /\.(mp3|aac|m4a|wav)$/i.exec(filePath);
   const name = `voice/${openid}/${media.randomName("voice")}.${ext ? ext[1].toLowerCase() : "mp3"}`;
-  return uploadFile(name, filePath, null).then((fileID) => ({ fileID, duration: Math.round(duration || 0) }));
+  return uploadFile(name, filePath, onProgress).then((fileID) => ({ fileID, duration: Math.round(duration || 0) }));
 }
 
 module.exports = {

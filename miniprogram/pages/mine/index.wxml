@@ -15,8 +15,8 @@
     </view>
     <view class="stats" wx:if="{{mutual}}">
       <view class="stat">
-        <view class="stat-num">{{togetherDays || "—"}}</view>
-        <view class="stat-label">在一起</view>
+        <view class="stat-num">{{summary.capsuleCount}}</view>
+        <view class="stat-label">时光胶囊</view>
       </view>
       <view class="stat">
         <view class="stat-num">{{summary.photoCount}}</view>
@@ -38,7 +38,7 @@
       sub="{{albumSub}}"
       badge="{{albumBadge}}"
       tone="album"
-      bind:tap="openAlbum"
+      bind:open="openAlbum"
     />
     <memory-card
       title="足迹"
@@ -46,7 +46,7 @@
       sub="{{footSub}}"
       badge="{{footBadge}}"
       tone="footprint"
-      bind:tap="openFootprint"
+      bind:open="openFootprint"
     />
     <memory-card
       title="年度回顾"
@@ -54,7 +54,7 @@
       sub="看看这一年 ›"
       badge="{{reviewYear}}"
       tone="review"
-      bind:tap="openReview"
+      bind:open="openReview"
     />
     <memory-card
       title="时光胶囊"
@@ -62,7 +62,7 @@
       sub="{{capsuleSub}}"
       badge="{{capsuleBadge}}"
       tone="capsule"
-      bind:tap="openCapsule"
+      bind:open="openCapsule"
     />
   </view>
 
@@ -123,6 +123,7 @@
     items="{{viewerItems}}"
     index="{{viewerIndex}}"
     show="{{viewerOpen}}"
+    allow-delete="{{true}}"
     bind:close="closeViewer"
     bind:delete="deletePhoto"
   />

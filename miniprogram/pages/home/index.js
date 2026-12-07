@@ -1,16 +1,17 @@
 const app = getApp();
 const { buildMarks } = require("../../utils/cycle");
-const { addDays, anniversaryOn, anniversaryIndex, diffDays, displayDate, solarTermName, todayString } = require("../../utils/date");
+const { todayString, diffDays, displayDate, solarTermName } = require("../../utils/date");
 const festivals = require("../../utils/festivals");
 const { dayLabel } = festivals;
 const { solarToLunar } = require("../../utils/lunar");
-const { birthdayPhrase } = require("../../utils/birthday");
+const upcoming = require("../../utils/upcoming");
 const { getSheetInset, getTabClearance, watchTabClearance } = require("../../utils/layout");
 const { setOverlay } = require("../../utils/overlay");
 const subscribe = require("../../utils/subscribe");
 const homeCards = require("../../utils/home-cards");
 const loader = require("../../utils/media-loader");
 const { skyMoment, moonMoment, moonPhaseKey, skyColors, clockMinutes, frameEdges, createCast, stepCast, paintCast, nudgeCast, brushSnow, pokeFog, makeFlakeSprite } = require("../../utils/sky");
+const { phaseOf: moonPhaseOf } = require("../../utils/moon");
 
 const DEFAULT_NOTE = "今天也要好好照顾自己。";
 const READING_KEY = "reading-cache";
@@ -79,6 +80,7 @@ Component({
     needLocate: false,
     reminder: "",
     nextText: "最近还没有安排",
+    nextItems: [],
     memory: { albumCover: "", albumMeta: "还没有照片", albumSub: "点这里上传第一张", footMeta: "还没有足迹", reviewMeta: "还没有照片和足迹", reviewYear: "" },
     aiLines: [],
     aiScore: 0,
@@ -196,9 +198,11 @@ Component({
     const cityParts = cityName.split(" ");
     this.openid = result.user.openid;
     this.setGreeting(result.user.nickName);
+    const nextText = this.buildNext(result);
     this.setData({
       reminder: this.buildReminder(result),
-      nextText: this.buildNext(result),
+      nextText,
+      nextItems: this.nextRows(),
       cityName,
       region: cityParts.length === 3 ? cityParts : this.data.region,
     });
@@ -315,10 +319,22 @@ Component({
       return;
     }
     this.setGreeting(result.user.nickName);
+    const nextText = this.buildNext(result);
     this.setData({
       reminder: this.buildReminder(result),
-      nextText: this.buildNext(result),
+      nextText,
+      nextItems: this.nextRows(),
     });
+  },
+
+  /** 「临近」卡片的行：标题 + 日期 + 还有几天。 */
+  nextRows() {
+    return (this.nextItems || []).map((item) => ({
+      id: item.id,
+      title: item.title,
+      dateLabel: displayDate(item.date),
+      whenText: item.whenText || "",
+    }));
   },
 
   async refreshReading(weather) {
@@ -378,52 +394,22 @@ Component({
 
   buildNext(session) {
     const today = todayString();
-    const end = addDays(today, 30);
-    const items = [];
-    const user = session.user;
+    const marks = this.marks(session);
+    const list = upcoming.build(session, marks, today, 30);
+    this.nextItems = list.slice(0, 3);
+    if (!list.length) return "最近还没有安排";
+    return upcoming.line(list[0]);
+  },
+
+  /** 预测经期的标记，和「生活提醒」那一块用的是同一套算法。 */
+  marks(session) {
+    const user = session.user || {};
     const usePartner = user.gender === "male" && session.mutual && session.partner && session.partner.gender === "female";
     const owner = usePartner ? session.partner : user;
-    if (owner.gender === "female" && session.periods.length) {
-      const marks = buildMarks(session.periods, owner.cycleLength, owner.periodLength);
-      if (marks.predictedStart >= today && marks.predictedStart <= end) {
-        items.push({ date: marks.predictedStart, title: "预计经期开始" });
-      }
+    if (owner.gender !== "female" || !(session.periods || []).length) {
+      return null;
     }
-    const year = Number(today.slice(0, 4));
-    (session.anniversaries || []).forEach((item) => {
-      const thisYear = anniversaryOn(year, item.month, item.day);
-      const next = item.yearly === false ? thisYear : thisYear >= today ? thisYear : anniversaryOn(year + 1, item.month, item.day);
-      if (next >= today && next <= end) {
-        const count = item.yearly !== false ? anniversaryIndex(item.year, item.month, item.day, today) : 0;
-        items.push({ date: next, title: count ? `${item.title} · 第${count}个` : item.title });
-      }
-    });
-    (session.birthdays || []).forEach((item) => {
-      const info = birthdayPhrase(item, today);
-      if (info.date && info.date >= today && info.date <= end) {
-        items.push({ date: info.date, title: `${item.title}，${info.text}` });
-      }
-    });
-    (session.schedules || []).forEach((item) => {
-      if (item.date >= today && item.date <= end) items.push({ date: item.date, title: item.title });
-    });
-    (session.capsules || []).forEach((item) => {
-      if (item.openAt >= today && item.openAt <= end) {
-        items.push({ date: item.openAt, title: `时光胶囊「${item.title}」可以开启` });
-      }
-    });
-    festivals.nextOffDays(today, end).forEach((item) => {
-      if (item.type === "workday") {
-        items.push({ date: item.date, title: `${item.name}调休上班` });
-        return;
-      }
-      const title = item.ongoing ? `${item.name}（到 ${displayDate(item.to)}）` : `${item.name}放假`;
-      items.push({ date: item.date, title });
-    });
-    items.sort((left, right) => (left.date < right.date ? -1 : 1));
-    if (!items.length) return "最近还没有安排";
-    const first = items[0];
-    return `${displayDate(first.date)} · ${first.title}`;
+    return buildMarks(session.periods, owner.cycleLength, owner.periodLength);
   },
 
   openCalendar() {
@@ -618,17 +604,20 @@ Component({
   },
 
   buildLessonDay(brief, label, tag) {
-    if (brief.state === "home") {
-      return { mode: "home", label, title: "这周回家", sub: "不上课，好好休息", tag };
+    if (brief.weekendHome) {
+      return { mode: "home", label, title: "周末回家", sub: "周六日不上课，周一照常", tag };
     }
     const side = brief.remain ? `还有 ${brief.remain} 节` : "";
     const preview = (brief.preview || []).map((item) => ({ start: item.start, text: item.text }));
+    // 回家周的工作日照常上课，只在角上标一句
+    const weekTag = brief.homeWeek ? "回家周" : "";
+    const merged = weekTag ? (tag ? `${tag} · ${weekTag}` : weekTag) : tag;
     // 时间和内容分开给，界面上才不会被读成 16:50:26。
     if (brief.current) {
       return {
         mode: "now",
         label,
-        tag,
+        tag: merged,
         badge: "上课中",
         clock: brief.current.start,
         text: brief.current.text,
@@ -641,7 +630,7 @@ Component({
       return {
         mode: "next",
         label,
-        tag,
+        tag: merged,
         focus: "下一节",
         clock: brief.next.start,
         text: brief.next.text,
@@ -654,7 +643,7 @@ Component({
     return {
       mode: brief.count ? "done" : "idle",
       label,
-      tag,
+      tag: merged,
       focus: brief.count ? "今天上完了" : "今天没课",
       clock: tomorrow ? tomorrow.start : "",
       text: tomorrow ? tomorrow.text : "",
@@ -822,7 +811,7 @@ Component({
     return cache;
   },
 
-  /** 有定位就用定位。没有定位时，用本机保存的城市。 */
+  /** 有定位就用定位。没有定位时，用本机保存的城市；再没有就提示手动选。 */
   async ensureWeather(force) {
     if (!force) {
       const cached = this.readCache();
@@ -833,7 +822,7 @@ Component({
     }
     const located = await this.tryLocate();
     if (located.ok) {
-      this.setData({ needLocate: false, weatherHint: "" });
+      this.setData({ needLocate: false, needCity: false, weatherHint: "" });
       return this.saveWeather(located.weather, "gps");
     }
     if (located.reason === "weather") {
@@ -845,19 +834,23 @@ Component({
         return this.currentWeather;
       }
     } else {
-      this.setData({ needLocate: true, weatherHint: "" });
+      // 定位没开：不打断，先用手上那座城市，同时提示可以点地名换城市
+      this.setData({ needLocate: true, needCity: true });
     }
     const city = wx.getStorageSync("weather-city") || "";
     if (city) {
-      return this.fetchPlace(city);
+      const weather = await this.fetchPlace(city);
+      if (weather && located.reason !== "weather") {
+        this.setData({ weatherHint: "定位没开，点地名可以换城市" });
+      }
+      return weather;
     }
     this.setData({
       needCity: true,
-      needLocate: located.reason !== "weather",
-      weatherText: located.reason === "weather" ? (this.data.weatherText || "天气暂时没取到") : "选择城市后可以看天气",
+      weatherText: located.reason === "weather" ? (this.data.weatherText || "天气暂时没取到") : "点地名选一座城市",
       weatherHint: located.reason === "weather"
         ? (located.message || "天气服务暂时不可用")
-        : "也可以到「我 → 权限」打开定位",
+        : "允许定位，或点上面的地名手动选择",
     });
     return this.currentWeather || null;
   },
@@ -929,6 +922,9 @@ Component({
   onCity(event) {
     const place = (event.detail.value || []).join(" ");
     wx.setStorageSync("weather-city", place);
+    // 换了城市，上一座城的天气不能再从缓存里冒出来
+    wx.removeStorageSync("weather-cache");
+    this.setData({ cityName: place, weatherPlace: place });
     this.fetchPlace(place).then((weather) => this.refreshReading(weather));
   },
 
@@ -962,7 +958,7 @@ Component({
       sunY: Math.min(0.34, Math.max(0.08, place.sunY)),
       moonX: place.moonX,
       moonY: Math.min(0.34, Math.max(0.06, place.moonY)),
-      moonPhase: moonPhaseKey(real.moonPhase || "", new Date()),
+      moonPhase: moonPhaseKey(real.moonPhase || "") || moonPhaseOf(new Date()).key,
     };
     const colors = skyColors(kind, phase);
     this.setData({
@@ -1157,6 +1153,17 @@ Component({
     start.moved += Math.abs(dx) + Math.abs(dy);
     if (!this.sky || this.skyIdle()) return;
     if (Math.abs(dx) > 2) nudgeCast(this.sky.cast, 0, 0, dx);
+    const focus = this.cardFocus;
+    // 雾天要边拖边擦，才像真的用手把雾拨开
+    if (focus && focus.kind === "fog") {
+      start.poked = (start.poked || 0) + Math.abs(dx) + Math.abs(dy);
+      if (start.poked >= 14) {
+        start.poked = 0;
+        const local = this.skyLocal(touch.clientX, touch.clientY);
+        if (local) pokeFog(this.sky.cast, local.x, local.y);
+      }
+      return;
+    }
     this.brushSky(touch.clientX, touch.clientY);
   },
 

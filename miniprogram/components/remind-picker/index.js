@@ -60,6 +60,10 @@ Component({
       this.emit({ ...this.remind, enabled: !this.remind.enabled });
     },
 
+    refreshCurrent() {
+      this.refresh(this.data.value, this.data.targetDate);
+    },
+
     onPick(event) {
       this.emit(fromPicker(this.data.dates, event.detail.value, this.target));
     },

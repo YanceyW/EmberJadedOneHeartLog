@@ -446,6 +446,44 @@
   color: #8a3d48;
 }
 
+/* 节气 / 下一个节气 / 月相，排一行小字放在宜忌上面 */
+.term-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 10rpx;
+}
+
+.term-chip {
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  background: #eef3f9;
+  color: #4d6d8f;
+  font-size: 24rpx;
+}
+
+.term-moon {
+  font-size: 24rpx;
+  color: #7f6b64;
+}
+
+/* 星宿 / 值神 / 冲煞 / 彭祖百忌 */
+.day-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx 18rpx;
+  margin-top: 12rpx;
+  padding-top: 12rpx;
+  border-top: 2rpx solid #f3e6e2;
+}
+
+.fact {
+  font-size: 22rpx;
+  color: #8f7972;
+  line-height: 1.5;
+}
+
 .mark {
   flex-shrink: 0;
   width: 48rpx;
@@ -767,6 +805,12 @@
 
 .lunar.has-festival {
   color: #b8566a;
+  font-weight: 600;
+}
+
+/* 节气：比普通农历字重一点，但比法定假期淡，一眼能分清 */
+.lunar.is-term {
+  color: #6d8caf;
   font-weight: 600;
 }
 

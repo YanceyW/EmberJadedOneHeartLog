@@ -35,9 +35,7 @@
     </view>
     <block wx:if="{{mutual}}">
       <view class="label">在一起的日子</view>
-      <picker mode="date" value="{{togetherSince}}" bindchange="onTogetherSince">
-        <view class="picker">{{togetherSince || "选一个开始的日子"}}</view>
-      </picker>
+      <date-picker value="{{togetherSince}}" max="{{today}}" placeholder="选一个开始的日子" bind:change="onTogetherSince" />
       <view class="muted">会用在「我的」页和年度回顾里。不填就用双方确认那天。</view>
     </block>
     <view class="label">经期提醒</view>
@@ -49,13 +47,9 @@
     />
     <view class="muted">提醒会以服务通知发给你自己</view>
     <view class="label">出生日期（选填）</view>
-    <picker mode="multiSelector" range="{{birthRange}}" value="{{birthIndex}}" bindcolumnchange="onBirthColumn" bindchange="onBirthPick">
-      <view class="picker">{{birthText || '选填'}}</view>
-    </picker>
+    <date-picker value="{{birthSolar}}" calendar="{{birthCalendar}}" max="{{today}}" clearable placeholder="选填" bind:change="onBirthPick" />
     <view class="label">出生时间（选填）</view>
-    <picker mode="selector" range="{{timeRange}}" value="{{timeIndex}}" bindchange="onTimePick">
-      <view class="picker">{{birthHour || '选填'}}</view>
-    </picker>
+    <time-picker value="{{birthTime}}" clearable placeholder="选填" bind:change="onBirthTimePick" />
     <view class="label">出生地（选填）</view>
     <picker mode="region" value="{{region}}" bindchange="onRegion">
       <view class="picker">{{birthPlace || '选填'}}</view>

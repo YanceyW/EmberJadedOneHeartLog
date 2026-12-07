@@ -70,6 +70,17 @@ function chineseDate(year, month, day) {
   return `${Number(month)}月${Number(day)}日`;
 }
 
+const WEEKDAY_NAMES = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+function weekdayText(text) {
+  const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || ""));
+  if (!matched) {
+    return "";
+  }
+  const date = new Date(Number(matched[1]), Number(matched[2]) - 1, Number(matched[3]));
+  return WEEKDAY_NAMES[date.getDay()] || "";
+}
+
 function displayDate(text) {
   const [year, month, day] = text.split("-");
   return `${Number(month)}月${Number(day)}日`;
@@ -95,6 +106,7 @@ module.exports = {
   anniversaryIndex,
   nextOccurrence,
   chineseDate,
+  weekdayText,
   displayDate,
   displayFullDate,
   solarTermName,

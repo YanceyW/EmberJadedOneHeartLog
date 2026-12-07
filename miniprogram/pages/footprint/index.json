@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "我们的足迹",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "date-picker": "/components/date-picker/index"
+  }
 }

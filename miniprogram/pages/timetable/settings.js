@@ -1,5 +1,6 @@
 const app = getApp();
 const { addDays, todayString } = require("../../utils/date");
+const { shichenOfTime } = require("../../utils/time");
 
 const GROUP_NAME_LIMIT = 6;
 const GROUP_LIMIT = 8;
@@ -236,6 +237,8 @@ Page({
       periods: set.map((item, index) => ({
         ...item,
         groupName: this.groupName(item.group),
+        startShi: shichenOfTime(item.start),
+        endShi: shichenOfTime(item.end),
         first: index === 0,
         last: index === total - 1,
       })),
@@ -269,7 +272,7 @@ Page({
   },
 
   onAnchor(event) {
-    this.setData({ "homeCycle.anchor": mondayOf(event.detail.value) });
+    this.setData({ "homeCycle.anchor": mondayOf(event.detail.solar) });
   },
 
   clearOverrides() {

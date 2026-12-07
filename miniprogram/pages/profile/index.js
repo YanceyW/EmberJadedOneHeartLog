@@ -1,45 +1,23 @@
 const app = getApp();
 const lunar = require("../../utils/lunar");
-const { addDays } = require("../../utils/date");
+const { addDays, pad, todayString } = require("../../utils/date");
+const { birthHourText, parseBirthHour } = require("../../utils/time");
 const { normalizeRemind } = require("../../utils/remind");
 const subscribe = require("../../utils/subscribe");
 const uploader = require("../../utils/upload");
 const privacy = require("../../utils/privacy");
 
-const SHI = [
-  { name: "子时", hours: [23, 0] },
-  { name: "丑时", hours: [1, 2] },
-  { name: "寅时", hours: [3, 4] },
-  { name: "卯时", hours: [5, 6] },
-  { name: "辰时", hours: [7, 8] },
-  { name: "巳时", hours: [9, 10] },
-  { name: "午时", hours: [11, 12] },
-  { name: "未时", hours: [13, 14] },
-  { name: "申时", hours: [15, 16] },
-  { name: "酉时", hours: [17, 18] },
-  { name: "戌时", hours: [19, 20] },
-  { name: "亥时", hours: [21, 22] },
-];
-
-function pad(number) {
-  return String(number).padStart(2, "0");
-}
-
-function shiLabel(item) {
-  if (item.name === "子时") {
-    return "子时 23:00-01:00";
+function lunarPartsOf(code) {
+  const matched = /^(\d{4})-(L)?(\d{2})-(\d{2})$/.exec(String(code || ""));
+  if (!matched) {
+    return null;
   }
-  const end = item.hours[1] + 1;
-  return `${item.name} ${pad(item.hours[0])}:00-${pad(end)}:00`;
-}
-
-function timeOptions() {
-  return SHI.map(shiLabel);
-}
-
-function timeIndexFromText(text) {
-  const value = String(text || "");
-  return SHI.findIndex((item) => value.indexOf(item.name) === 0);
+  return {
+    year: Number(matched[1]),
+    month: Number(matched[3]),
+    day: Number(matched[4]),
+    leap: !!matched[2],
+  };
 }
 
 Page({
@@ -54,14 +32,12 @@ Page({
     showPartnerCycle: false,
     birthCalendar: "solar",
     birthDate: "",
-    birthText: "",
+    birthSolar: "",
+    birthTime: "",
     birthHour: "",
     birthPlace: "",
     region: ["北京市", "北京市", "东城区"],
-    birthRange: lunar.buildBirth([0, 80, 0, 0]).range,
-    birthIndex: lunar.buildBirth([0, 80, 0, 0]).index,
-    timeRange: timeOptions(),
-    timeIndex: 0,
+    today: todayString(),
     partnerText: "选择对象",
     hasPartner: false,
     partnerTitle: "",
@@ -133,21 +109,20 @@ Page({
   birthFields(user) {
     const birthCalendar = user.birthCalendar === "lunar" ? "lunar" : "solar";
     const birthDate = user.birthDate || "";
-    const birthIndex = lunar.indexFromBirth(birthCalendar, birthDate) || lunar.buildBirth([0, 80, 0, 0]).index;
-    const birthBuilt = lunar.buildBirth(birthIndex);
-    const timeIndex = timeIndexFromText(user.birthHour || "");
+    const lunarParts = birthCalendar === "lunar" ? lunarPartsOf(birthDate) : null;
+    const birthSolar = lunarParts
+      ? lunar.lunarToSolar(lunarParts.year, lunarParts.month, lunarParts.day, lunarParts.leap)
+      : birthDate;
+    const parsed = parseBirthHour(user.birthHour || "");
     const placeParts = String(user.birthPlace || "").split(" ");
     return {
       birthCalendar,
       birthDate,
-      birthText: lunar.birthText(birthCalendar, birthDate),
-      birthHour: timeIndex >= 0 ? shiLabel(SHI[timeIndex]) : "",
+      birthSolar: birthSolar || "",
+      birthTime: parsed ? `${pad(parsed.hour)}:${pad(parsed.minute)}` : "",
+      birthHour: user.birthHour || "",
       birthPlace: user.birthPlace || "",
       region: placeParts.length === 3 ? placeParts : ["北京市", "北京市", "东城区"],
-      birthRange: birthBuilt.range,
-      birthIndex: birthBuilt.index,
-      timeRange: timeOptions(),
-      timeIndex: timeIndex >= 0 ? timeIndex : 0,
     };
   },
 
@@ -177,32 +152,25 @@ Page({
     this.setData({ partnerPeriodLength: event.detail.value });
   },
 
-  onBirthColumn(event) {
-    const birthIndex = this.data.birthIndex.slice();
-    birthIndex[event.detail.column] = event.detail.value;
-    if (event.detail.column < 3) {
-      birthIndex[3] = 0;
-    }
-    if (event.detail.column < 2) {
-      birthIndex[2] = 0;
-    }
-    const built = lunar.buildBirth(birthIndex);
-    this.setData({ birthRange: built.range, birthIndex: built.index });
-  },
-
   onBirthPick(event) {
-    const picked = lunar.birthFrom(event.detail.value);
+    const picked = event.detail;
     this.setData({
       birthCalendar: picked.calendar,
-      birthDate: picked.date,
-      birthText: lunar.birthText(picked.calendar, picked.date),
-      birthIndex: picked.index,
+      birthDate: picked.calendar === "lunar" ? picked.lunar : picked.solar,
+      birthSolar: picked.solar,
     });
   },
 
-  onTimePick(event) {
-    const timeIndex = Number(event.detail.value);
-    this.setData({ timeIndex, birthHour: shiLabel(SHI[timeIndex]) });
+  onBirthTimePick(event) {
+    const picked = event.detail;
+    if (!picked.value) {
+      this.setData({ birthTime: "", birthHour: "" });
+      return;
+    }
+    this.setData({
+      birthTime: picked.value,
+      birthHour: birthHourText(picked.hour, picked.minute),
+    });
   },
 
   openPartner() {
@@ -230,13 +198,13 @@ Page({
   },
 
   onTogetherSince(event) {
-    this.setData({ togetherSince: event.detail.value });
+    this.setData({ togetherSince: event.detail.solar });
   },
 
   async chooseAvatar() {
     const allowed = await privacy.ensurePrivacy();
     if (!allowed) {
-      wx.showToast({ title: "需要先同意隐私授权", icon: "none" });
+      wx.showToast({ title: "需要先同意隐私协议", icon: "none" });
       return;
     }
     wx.chooseMedia({
@@ -277,11 +245,19 @@ Page({
           wx.hideLoading();
         }
       },
+      fail: (error) => {
+        const detail = String((error && error.errMsg) || "");
+        if (!/cancel/i.test(detail)) {
+          wx.showToast({ title: "打开相册失败，请稍后再试", icon: "none" });
+        }
+      },
     });
   },
 
   async saveProfile() {
-    const asked = this.data.showOwnCycle || this.data.showPartnerCycle ? subscribe.request(["period"]) : null;
+    const wantsRemind = this.data.periodRemind && this.data.periodRemind.enabled;
+    const asked =
+      wantsRemind && (this.data.showOwnCycle || this.data.showPartnerCycle) ? subscribe.request(["period"]) : null;
     const result = await app.call("saveProfile", {
       nickName: this.data.nickName,
       gender: this.data.gender,

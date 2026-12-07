@@ -18,6 +18,7 @@ const {
   strikeCast,
   brushSnow,
   firstShelf,
+  pokeFog,
 } = require("../miniprogram/utils/sky.js");
 
 /** 和 sky.js 里的写法保持一致：把一条边框折算成积雪行的 key。 */
@@ -164,4 +165,24 @@ const noon = skyMoment(new Date(2026, 10, 24, 12, 0), "06:32", "17:45");
   stepCast(cappedCard, 0.02, cappedEdges);
   assert(Math.max.apply(null, cappedCard.shelves[edgeKey(cappedEdges[1])]) >= 7, "top border shows snow");
   assert(firstShelf({ x: 160, y: 9, py: 4, vy: 200 }, cappedEdges) === null, "top rim lets flakes fall through");
+
+  // 雾天：底下是一张晴天，雾只是盖在上面的一层
+  ["day", "dawn", "dusk", "night"].forEach((phase) => {
+    const fog = skyColors("fog", phase);
+    const sun = skyColors("sun", phase);
+    assert(fog[0] === sun[0] && fog[1] === sun[1] && fog[2] === sun[2], `fog ${phase} keeps the sunny sky underneath`);
+  });
+  const fogCard = createCast({ kind: "fog", windy: false, heavy: false, width: 320, height: 560 });
+  assert(fogCard.veils.length >= 5, "fog covers the card with several veils");
+  const fogTop = Math.min.apply(null, fogCard.veils.map((item) => item.y));
+  const fogBottom = Math.max.apply(null, fogCard.veils.map((item) => item.y + item.h));
+  assert(fogTop <= 0.1 && fogBottom >= 1, "fog veils reach both edges");
+  pokeFog(fogCard, 160, 200);
+  const hole = fogCard.holes[0];
+  assert(hole && hole.alpha === 1, "a finger leaves a hole in the fog");
+  for (let step = 0; step < 10; step += 1) stepCast(fogCard, 1);
+  assert(fogCard.holes.length && fogCard.holes[0].alpha < 1 && fogCard.holes[0].alpha > 0.4, "the hole closes slowly, not instantly");
+  for (let step = 0; step < 20; step += 1) stepCast(fogCard, 1);
+  assert(!fogCard.holes.length, "the fog comes back after a while");
+
 console.log("sky self-check ok");

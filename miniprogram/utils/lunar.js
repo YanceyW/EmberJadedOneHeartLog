@@ -3,7 +3,7 @@
  * 换算走 lunar-lib.js（lunar-javascript 1.7.8，MIT）。
  * 已保存的生日仍是「年-月-日」或「年-L月-日」，这里不改格式。
  */
-const { Solar, LunarYear, LunarMonth } = require("./lunar-lib.js");
+const { Solar, Lunar, LunarYear, LunarMonth } = require("./lunar-lib.js");
 
 const FIRST_YEAR = 1920;
 const LAST_YEAR = 2100;
@@ -184,6 +184,45 @@ function solarToLunar(year, month, day) {
   }
 }
 
+/** 农历年月日换成阳历。leap 为 true 时用闰月；超出范围或日期不存在时返回空字符串。 */
+function lunarToSolar(year, month, day, leap) {
+  const valueYear = Number(year);
+  const valueMonth = Number(month);
+  const valueDay = Number(day);
+  if (!valueYear || valueYear < 1900 || valueYear > LAST_YEAR || valueMonth < 1 || valueMonth > 12 || valueDay < 1 || valueDay > 30) {
+    return "";
+  }
+  try {
+    const solar = Lunar.fromYmd(valueYear, leap ? -valueMonth : valueMonth, valueDay).getSolar();
+    return `${solar.getYear()}-${pad(solar.getMonth())}-${pad(solar.getDay())}`;
+  } catch (error) {
+    return "";
+  }
+}
+
+/** 农历代码「1995-L06-15」→「1995年闰六月十五」或「闰六月十五」。 */
+function lunarDateText(code, withYear) {
+  const matched = /^(\d{4})-(L)?(\d{2})-(\d{2})$/.exec(String(code || ""));
+  if (!matched) {
+    return "";
+  }
+  const month = Number(matched[3]);
+  const day = Number(matched[4]);
+  if (month < 1 || month > 12 || day < 1 || day > 30) {
+    return "";
+  }
+  return `${withYear !== false ? matched[1] + "年" : ""}${matched[2] ? "闰" : ""}${MONTH_NAMES[month - 1]}月${DAY_NAMES[day - 1]}`;
+}
+
+/** 阳历日期换成农历代码「YYYY-LMM-DD」。 */
+function solarToLunarCode(year, month, day) {
+  const lunar = solarToLunar(year, month, day);
+  if (!lunar) {
+    return "";
+  }
+  return `${lunar.year}-${lunar.isLeap ? "L" : ""}${pad(lunar.month)}-${pad(lunar.day)}`;
+}
+
 function markDay(year, month, day) {
   const lunar = solarToLunar(year, month, day);
   if (!lunar) return { lunar: "", lunarFull: "" };
@@ -249,11 +288,18 @@ function solarTermName(year, month, day) {
 }
 
 module.exports = {
+  MONTH_NAMES,
+  DAY_NAMES,
   buildBirth,
   birthFrom,
   indexFromBirth,
   birthText,
   markDay,
+  lunarToSolar,
+  lunarDateText,
+  solarToLunarCode,
+  monthsOf,
+  monthDays,
   solarToLunar,
   leapMonth,
   solarTermName,

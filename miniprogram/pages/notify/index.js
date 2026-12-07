@@ -71,7 +71,7 @@ Page({
       return;
     }
     if (!row.ready) {
-      wx.showToast({ title: "这个模板还没配好", icon: "none" });
+      wx.showToast({ title: "这个提醒暂时不可用", icon: "none" });
       return;
     }
     if (!row.enabled) {
@@ -81,7 +81,7 @@ Page({
     const accepted = await subscribe.request([key]);
     await this.refresh();
     wx.showToast({
-      title: accepted.length ? "已经加了 1 条" : "没有加上，可能被拒绝或总开关关着",
+      title: accepted.length ? "已经加了 1 条" : "没有加上，请在微信弹窗里选择允许",
       icon: "none",
     });
   },
@@ -99,7 +99,7 @@ Page({
       return;
     }
     if (!row.ready) {
-      wx.showToast({ title: "这个模板还没配好", icon: "none" });
+      wx.showToast({ title: "这个提醒暂时不可用", icon: "none" });
       return;
     }
     if (!row.remain) {
@@ -108,9 +108,16 @@ Page({
     }
     const result = await getApp().call("testPush", { key });
     if (!result.ok) {
+      const lines = [result.message || "请稍后再试"];
+      if (result.code) lines.push(`错误码 ${result.code}`);
+      if (result.errMsg) lines.push(result.errMsg);
+      if (result.title) lines.push(`提醒：${result.title}`);
+      if (result.source) lines.push(`来源：${result.source === "env" ? "手动配置" : "微信后台"}`);
+      if (result.keywords && result.keywords.length) lines.push(result.keywords.join("；"));
+      if (result.data) lines.push(JSON.stringify(result.data));
       wx.showModal({
         title: "没发出去",
-        content: result.message || "未知原因",
+        content: lines.join("\n"),
         showCancel: false,
       });
       return;

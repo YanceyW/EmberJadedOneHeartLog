@@ -1,0 +1,15 @@
+<view class="wrap {{compact ? 'compact' : ''}}">
+  <view class="line">
+    <picker class="picker" mode="multiSelector" range="{{range}}" value="{{index}}" bindchange="onChange" bindcancel="onCancel" disabled="{{disabled}}">
+      <view wx:if="{{useSlot}}" class="slot"><slot></slot></view>
+      <view wx:else class="field custom-class {{compact ? 'compact' : ''}}">
+        <block wx:if="{{hasValue}}">
+          <view class="main">{{main}}</view>
+          <view class="sub" wx:if="{{!compact && sub}}">{{sub}}</view>
+        </block>
+        <view wx:else class="placeholder">{{placeholder}}</view>
+      </view>
+    </picker>
+    <view wx:if="{{clearable && hasValue && !useSlot}}" class="clear" catchtap="onClear">×</view>
+  </view>
+</view>

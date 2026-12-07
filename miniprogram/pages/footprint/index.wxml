@@ -106,9 +106,9 @@
         <input class="field" value="{{form.title}}" placeholder="比如 洱海" bindinput="onTitle" />
         <view class="label">日期</view>
         <view class="date-row">
-          <picker mode="date" value="{{form.startDate}}" bindchange="onStart"><view class="field">{{form.startDate}}</view></picker>
+          <date-picker value="{{form.startDate}}" compact placeholder="开始" bind:change="onStart" />
           <text class="dash">到</text>
-          <picker mode="date" value="{{form.endDate}}" bindchange="onEnd"><view class="field">{{form.endDate}}</view></picker>
+          <date-picker value="{{form.endDate}}" compact placeholder="结束" bind:change="onEnd" />
         </view>
         <view class="label">类型</view>
         <view class="row">

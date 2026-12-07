@@ -22,7 +22,24 @@
       <block wx:if="{{capView}}">
         <view class="sheet-title">{{capView.title}}</view>
         <view class="cap-content">{{capView.content}}</view>
-        <view class="voice" wx:if="{{capView.voiceUrl}}" bindtap="playVoice">▶ 听一段语音（{{capView.voiceDuration}} 秒）</view>
+        <view class="voice" wx:if="{{capView.voiceUrl}}">
+          <view class="voice-line" bindtap="togglePlayView">
+            <text class="voice-play">{{viewPlaying ? "‖" : "▶"}}</text>
+            <text class="voice-label">{{viewPlaying ? "正在播放" : "听一段语音"}}</text>
+            <text class="voice-pos">{{playPosText}} / {{capView.voiceText}}</text>
+          </view>
+          <slider
+            class="voice-slider"
+            value="{{playPos}}"
+            max="{{playTotal || capView.voiceDuration || 1}}"
+            step="1"
+            block-size="14"
+            activeColor="#e9899a"
+            backgroundColor="rgba(255,255,255,0.7)"
+            bindchanging="onSeekChanging"
+            bindchange="onSeekChange"
+          />
+        </view>
         <view class="btn" bindtap="closeCap">收好</view>
         <view class="cap-del" data-id="{{capView.id}}" bindtap="deleteItem">销毁这个胶囊</view>
       </block>
@@ -31,22 +48,64 @@
         <input class="field" placeholder-class="ph" value="{{cf.title}}" placeholder="给这段文字起个名字" maxlength="30" bindinput="onTitle" />
         <textarea class="textarea" placeholder-class="ph" value="{{cf.content}}" placeholder="想对以后的你们说什么（不写也可以，录一段语音）" maxlength="1000" bindinput="onContent" />
         <view class="label">语音（可选，最长 10 分钟）</view>
-        <view class="row">
-          <view class="chip {{recording ? 'on' : ''}}" bindtap="toggleRecord">{{recording ? "停止录音 · " + recordSeconds + "s" : (voiceFileID ? "重新录" : "开始录音")}}</view>
-          <view class="chip" wx:if="{{voiceTemp && !recording}}" bindtap="playDraftVoice">{{uploadingVoice ? "上传中…" : "试听 " + voiceDuration + "s"}}</view>
-          <view class="chip" wx:if="{{voiceTemp && !recording}}" bindtap="clearVoice">删掉语音</view>
-        </view>
+        <block wx:if="{{recording || uploadingVoice || voiceTemp}}">
+          <view class="rec-panel {{recording ? 'rec-on' : ''}}">
+            <view class="rec-top">
+              <block wx:if="{{recording}}">
+                <view class="rec-dot"></view>
+                <text class="rec-time">{{recordText}}</text>
+                <text class="rec-hint">正在录音 · 上限 {{recordLimitText}}</text>
+              </block>
+              <block wx:elif="{{uploadingVoice}}">
+                <text class="rec-time">{{voiceText}}</text>
+                <text class="rec-hint">正在上传 {{uploadPercent}}%</text>
+              </block>
+              <block wx:else>
+                <view class="rec-play" bindtap="togglePlayDraft">{{voicePlaying ? "‖" : "▶"}}</view>
+                <text class="rec-time">{{voiceText}}</text>
+                <text class="rec-hint">{{voicePlaying ? "正在试听" : (voiceFileID ? "已上传" : "封存时上传")}}</text>
+              </block>
+            </view>
+            <view class="rec-error" wx:if="{{voiceError}}">{{voiceError}}</view>
+            <view class="rec-progress" wx:if="{{!recording && !uploadingVoice}}">
+              <slider
+                class="rec-slider"
+                value="{{playPos}}"
+                max="{{playTotal || voiceDuration || 1}}"
+                step="1"
+                block-size="14"
+                activeColor="#e9899a"
+                backgroundColor="#f8d5dc"
+                bindchanging="onSeekChanging"
+                bindchange="onSeekChange"
+              />
+              <text class="rec-pos">{{playPosText}} / {{voiceText}}</text>
+            </view>
+            <view class="row">
+              <view class="chip stop" wx:if="{{recording}}" bindtap="toggleRecord">停止录音</view>
+              <block wx:elif="{{!uploadingVoice && !capSaving}}">
+                <view class="chip" bindtap="togglePlayDraft">{{voicePlaying ? "暂停" : "试听"}}</view>
+                <view class="chip" bindtap="clearVoice">删除</view>
+                <view class="chip" bindtap="toggleRecord">重录</view>
+              </block>
+            </view>
+          </view>
+        </block>
+        <block wx:else>
+          <view class="rec-error" wx:if="{{voiceError}}">{{voiceError}}</view>
+          <view class="row">
+            <view class="chip" bindtap="toggleRecord">开始录音</view>
+          </view>
+        </block>
         <view class="label">开启日期</view>
-        <picker mode="date" start="{{capToday}}" value="{{cf.openAt}}" bindchange="onDate">
-          <view class="picker">{{cf.openAt}}</view>
-        </picker>
+        <date-picker value="{{cf.openAt}}" min="{{capToday}}" placeholder="选择开启日期" bind:change="onDate" />
         <view class="label">谁能看</view>
         <view class="row">
           <view class="chip {{cf.visibility === 'both' ? 'on' : ''}}" data-value="both" bindtap="onVisibility">双方都能看</view>
           <view class="chip {{cf.visibility === 'self' ? 'on' : ''}}" data-value="self" bindtap="onVisibility">只有我自己</view>
         </view>
         <remind-picker value="{{cf.remind}}" target-date="{{capRemindDate}}" hint="到日子会提醒你们回来打开" bind:change="onRemind" />
-        <view class="btn {{capSaving ? 'off' : ''}}" bindtap="save">{{capSaving ? "封存中…" : "封起来"}}</view>
+        <view class="btn {{capSaving ? 'off' : ''}}" bindtap="save">{{capSaving ? saveText : "封起来"}}</view>
       </block>
     </view>
   </view>

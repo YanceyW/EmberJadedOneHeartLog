@@ -2,6 +2,7 @@
   "navigationBarTitleText": "我们的相册",
   "enablePullDownRefresh": true,
   "usingComponents": {
+    "date-picker": "/components/date-picker/index",
     "photo-viewer": "/components/photo-viewer/index"
   }
 }

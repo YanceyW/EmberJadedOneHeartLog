@@ -1,4 +1,4 @@
-<scroll-view class="page" scroll-y enhanced show-scrollbar="{{false}}">
+<view class="page">
   <view class="records-head">
   <view class="head-line">
     <view class="head-title">记录</view>
@@ -15,6 +15,8 @@
     <view class="chip {{sortMode === 'type' ? 'on' : ''}}" data-mode="type" bindtap="setSort">按类型</view>
   </view>
   </view>
+
+  <scroll-view class="records-body" scroll-y enhanced show-scrollbar="{{false}}">
   <view class="focus-bar" wx:if="{{focusText}}">
     <text>{{focusText}}</text>
     <text class="focus-clear" bindtap="clearFocus">清除</text>
@@ -44,14 +46,21 @@
     <view class="group-title" wx:if="{{item.showHead}}">{{item.head}}</view>
     <view class="card item {{managing && picked[item.key] ? 'picked' : ''}}" data-id="{{item.id}}" data-kind="{{item.kind}}" bindtap="openRow">
       <view class="pick-dot" wx:if="{{managing}}">{{picked[item.key] ? '✓' : ''}}</view>
-      <view class="kind" wx:if="{{sortMode !== 'type'}}">{{item.kindName}}</view>
-      <view class="name">{{item.title}}</view>
-      <view class="muted">{{item.label}}</view>
+      <view class="item-body">
+        <view class="kind" wx:if="{{sortMode !== 'type'}}">{{item.kindName}}</view>
+        <view class="name">{{item.title}}</view>
+        <view class="muted">{{item.label}}</view>
+      </view>
+      <view class="item-side" wx:if="{{item.rightBig}}">
+        <view class="side-big">{{item.rightBig}}</view>
+        <view class="side-small" wx:if="{{item.rightSmall}}">{{item.rightSmall}}</view>
+      </view>
     </view>
   </block>
   <view class="muted empty" wx:if="{{!rows.length}}">这里还没有记录</view>
   <view class="empty" wx:if="{{!rows.length && !managing}}"><view class="empty-add" bindtap="openAdd">去添加一条</view></view>
   <view style="height: {{tabClearance}}px;"></view>
+  </scroll-view>
 
   <view class="add-mask" wx:if="{{addOpen}}" bindtap="closeAdd"></view>
   <view class="add-pop" wx:if="{{addOpen}}" style="padding-bottom: {{sheetInset}}px;" catchtap="noop">
@@ -75,44 +84,31 @@
       <view class="day-photos" wx:if="{{sheetDate}}" bindtap="openDayPhotos">看 {{sheetDate}} 那天的照片 ›</view>
       <block wx:if="{{sheet === 'period'}}">
         <view class="label">开始日</view>
-        <view class="date-line">
-          <input class="field" data-key="startDate" value="{{form.startDate}}" placeholder="2026-11-20" bindblur="onForm" />
-          <picker mode="date" value="{{form.startDate}}" data-key="startDate" bindchange="onForm"><view class="cal"></view></picker>
-        </view>
+        <date-picker value="{{form.startDate}}" data-key="startDate" bind:change="onDatePick" />
         <view class="label">结束日</view>
-        <view class="date-line">
-          <input class="field" data-key="endDate" value="{{form.endDate}}" placeholder="2026-11-24" bindblur="onForm" />
-          <picker mode="date" value="{{form.endDate}}" data-key="endDate" bindchange="onForm"><view class="cal"></view></picker>
-        </view>
+        <date-picker value="{{form.endDate}}" data-key="endDate" bind:change="onDatePick" />
         <view class="btn" bindtap="savePeriod">保存经期</view>
       </block>
       <block wx:if="{{sheet === 'birthday'}}">
         <input class="field" data-key="title" value="{{form.title}}" placeholder="是谁的生日" bindinput="onForm" />
-        <view class="row">
-          <view class="chip {{form.calendar !== 'lunar' ? 'on' : ''}}" data-key="calendar" data-value="solar" bindtap="setForm">阳历</view>
-          <view class="chip {{form.calendar === 'lunar' ? 'on' : ''}}" data-key="calendar" data-value="lunar" bindtap="setForm">农历</view>
-        </view>
-        <view class="date-line" wx:if="{{form.calendar !== 'lunar'}}">
-          <input class="field" value="{{form.dateText}}" placeholder="1998年11月26日" bindblur="onAnniversaryText" />
-          <picker mode="date" value="{{form.anniversaryDate}}" bindchange="onAnniversaryDate"><view class="cal"></view></picker>
-        </view>
-        <picker wx:else mode="multiSelector" range="{{form.birthRange}}" value="{{form.birthIndex}}" bindcolumnchange="onBirthdayColumn" bindchange="onBirthdayLunar">
-          <view class="picker">{{form.dateText || '选择农历生日'}}</view>
-        </picker>
-        <remind-picker
-          value="{{form.remind}}"
-          target-date="{{form.remindDate}}"
-          hint="{{form.calendar === 'lunar' ? '农历生日暂不支持提醒' : ''}}"
-          bind:change="onRemind"
+        <date-picker
+          value="{{form.anniversaryDate}}"
+          calendar="{{form.calendar}}"
+          max="{{defaultDate}}"
+          placeholder="选择出生日期"
+          bind:change="onBirthdayPick"
         />
+        <remind-picker value="{{form.remind}}" target-date="{{form.remindDate}}" bind:change="onRemind" />
         <view class="btn" bindtap="saveBirthday">保存生日</view>
       </block>
       <block wx:if="{{sheet === 'anniversary'}}">
         <input class="field" data-key="title" value="{{form.title}}" placeholder="纪念日名称" bindinput="onForm" />
-        <view class="date-line">
-          <input class="field" value="{{form.dateText}}" placeholder="2018年11月26日" bindblur="onAnniversaryText" />
-          <picker mode="date" value="{{form.anniversaryDate}}" bindchange="onAnniversaryDate"><view class="cal"></view></picker>
-        </view>
+        <date-picker
+          value="{{form.anniversaryDate}}"
+          calendar="{{form.calendar}}"
+          placeholder="选择开始日期"
+          bind:change="onAnniversaryPick"
+        />
         <view class="row">
           <view class="chip {{form.yearly !== false ? 'on' : ''}}" data-key="yearly" data-value="{{true}}" bindtap="setForm">每年重复</view>
           <view class="chip {{form.yearly === false ? 'on' : ''}}" data-key="yearly" data-value="{{false}}" bindtap="setForm">仅一次</view>
@@ -122,10 +118,7 @@
       </block>
       <block wx:if="{{sheet === 'schedule'}}">
         <input class="field" data-key="title" value="{{form.title}}" placeholder="日程" bindinput="onForm" />
-        <view class="date-line">
-          <input class="field" data-key="date" value="{{form.date}}" placeholder="2026-11-20" bindblur="onForm" />
-          <picker mode="date" value="{{form.date}}" data-key="date" bindchange="onForm"><view class="cal"></view></picker>
-        </view>
+        <date-picker value="{{form.date}}" data-key="date" placeholder="选择日期" bind:change="onDatePick" />
         <input class="field" data-key="note" value="{{form.note}}" placeholder="一句备注" bindinput="onForm" />
         <remind-picker value="{{form.remind}}" target-date="{{form.remindDate}}" hint="到点会给双方发一条服务通知" bind:change="onRemind" />
         <view class="btn" bindtap="saveSchedule">保存日程</view>
@@ -139,15 +132,10 @@
           <view class="chip {{form.status === 'done' ? 'on' : ''}}" data-status="done" bindtap="setWishStatus">完成</view>
         </view>
         <view class="label">想在哪天实现（可不填）</view>
-        <view class="date-line">
-          <input class="field" data-key="targetDate" value="{{form.targetDate}}" placeholder="2026-12-31" bindblur="onForm" />
-          <picker mode="date" value="{{form.targetDate || defaultDate}}" data-key="targetDate" bindchange="onForm"><view class="cal"></view></picker>
-        </view>
+        <date-picker value="{{form.targetDate}}" data-key="targetDate" clearable placeholder="可不填" bind:change="onDatePick" />
         <block wx:if="{{form.status === 'done'}}">
           <view class="label">实现的日子</view>
-          <picker mode="date" value="{{form.completedAt || defaultDate}}" bindchange="onWishDoneDate">
-            <view class="picker">{{form.completedAt || "选一天"}}</view>
-          </picker>
+          <date-picker value="{{form.completedAt || defaultDate}}" data-key="completedAt" placeholder="选一天" bind:change="onDatePick" />
           <view class="label">在哪实现的（可不填）</view>
           <input class="field" value="{{form.place}}" placeholder="比如 洱海" bindinput="onWishPlace" />
           <view class="row">
@@ -159,7 +147,7 @@
       <block wx:if="{{sheet === 'decision'}}">
         <input class="field" data-key="title" value="{{df.title}}" placeholder="一起决定什么，比如周末吃什么" bindinput="onDecisionTitle" />
         <view class="label">选项（2 到 6 个）</view>
-        <view class="opt-line" wx:for="{{df.options}}" wx:key="index">
+        <view class="opt-line" wx:for="{{df.options}}" wx:key="*this">
           <input class="field" data-index="{{index}}" value="{{item}}" placeholder="选项 {{index + 1}}" bindinput="onDecisionOption" />
           <view class="opt-del" wx:if="{{df.options.length > 2}}" data-index="{{index}}" bindtap="removeDecisionOption">−</view>
         </view>
@@ -168,4 +156,4 @@
       </block>
     </view>
   </view>
-</scroll-view>
+</view>
